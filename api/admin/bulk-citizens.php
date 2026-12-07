@@ -2,7 +2,7 @@
 /**
  * Civentral Admin API - Bulk Citizen Actions
  * Endpoint: POST /api/admin/bulk-citizens.php
- * Handles: mark_validation, change_status, assign_household, archive, unarchive, permanent_delete
+ * Handles: mark_validation, change_status, assign_household, archive, unarchive, permanent_delete, edit_citizen
  */
 
 header('Content-Type: application/json; charset=utf-8');
@@ -31,6 +31,12 @@ if (empty($input) && !empty($_POST)) {
 
 $action = trim($input['action'] ?? '');
 $citizenIds = $input['citizen_ids'] ?? ($input['ids'] ?? []);
+if (empty($citizenIds) && !empty($input['verification_id'])) {
+    $citizenIds = [$input['verification_id']];
+}
+if (empty($citizenIds) && !empty($input['citizen_id'])) {
+    $citizenIds = [$input['citizen_id']];
+}
 
 if (empty($citizenIds) || !is_array($citizenIds)) {
     http_response_code(400);
@@ -229,6 +235,94 @@ try {
                 throw $txEx;
             }
             $msg = "{$affected} archived citizen record(s) permanently deleted.";
+            break;
+
+        case 'edit_citizen':
+            $targetId = $citizenIds[0];
+            $vid = $resolveVid($targetId);
+
+            $firstName = trim($input['first_name'] ?? '');
+            $lastName  = trim($input['last_name'] ?? '');
+            if ($firstName === '' || $lastName === '') {
+                http_response_code(400);
+                echo json_encode(['status' => 'error', 'message' => 'First name and last name are required.']);
+                exit;
+            }
+
+            $middleName       = trim($input['middle_name'] ?? '');
+            $suffix           = trim($input['suffix'] ?? '');
+            $sex              = trim($input['sex'] ?? 'Male');
+            $civilStatus      = trim($input['civil_status'] ?? 'Single');
+            $employmentStatus = trim($input['employment_status'] ?? '');
+            $occupation       = trim($input['occupation'] ?? '');
+            $district         = trim($input['district'] ?? 'District 1');
+            $barangay         = trim($input['barangay'] ?? '');
+            $streetAddress    = trim($input['street_address'] ?? '');
+            $householdId      = strtoupper(trim($input['household_id'] ?? ''));
+            $citizenStatus    = trim($input['citizen_status'] ?? 'Active');
+            $validStatuses    = ['Active', 'Inactive', 'Senior Citizen', 'Pending Validation', 'Deceased', 'Transferred Out'];
+            if (!in_array($citizenStatus, $validStatuses, true)) {
+                $citizenStatus = 'Active';
+            }
+
+            $findStmt = $pdo->prepare("SELECT verification_id, citizen_user_id FROM citizen_verifications WHERE citizen_id_number = :cid OR verification_id = :vid LIMIT 1");
+            $findStmt->execute([':cid' => (string)$targetId, ':vid' => $vid]);
+            $existing = $findStmt->fetch(PDO::FETCH_ASSOC);
+
+            if (!$existing) {
+                http_response_code(404);
+                echo json_encode(['status' => 'error', 'message' => 'Citizen record not found.']);
+                exit;
+            }
+
+            $realVid = (int)$existing['verification_id'];
+            $editSummary = trim($input['edit_note'] ?? "Updated profile details ({$lastName}, {$firstName}; {$barangay}; Status: {$citizenStatus})");
+
+            $updStmt = $pdo->prepare("
+                UPDATE citizen_verifications
+                SET first_name = :first_name,
+                    middle_name = :middle_name,
+                    last_name = :last_name,
+                    suffix = :suffix,
+                    sex = :sex,
+                    civil_status = :civil_status,
+                    employment_status = COALESCE(NULLIF(:employment_status, ''), employment_status),
+                    occupation = COALESCE(NULLIF(:occupation, ''), occupation),
+                    district = :district,
+                    barangay = :barangay,
+                    street_address = :street_address,
+                    household_id = NULLIF(:household_id, ''),
+                    citizen_status = :citizen_status,
+                    admin_action_notes = CONCAT(COALESCE(admin_action_notes, ''), '\n[', NOW(), '] Profile Edited: ', :edit_note)
+                WHERE verification_id = :vid
+            ");
+            $updStmt->execute([
+                ':first_name'        => $firstName,
+                ':middle_name'       => $middleName !== '' ? $middleName : null,
+                ':last_name'         => $lastName,
+                ':suffix'            => $suffix !== '' ? $suffix : null,
+                ':sex'               => $sex,
+                ':civil_status'      => $civilStatus,
+                ':employment_status' => $employmentStatus,
+                ':occupation'        => $occupation,
+                ':district'          => $district,
+                ':barangay'          => $barangay,
+                ':street_address'    => $streetAddress,
+                ':household_id'      => $householdId,
+                ':citizen_status'    => $citizenStatus,
+                ':edit_note'         => $editSummary,
+                ':vid'               => $realVid,
+            ]);
+            $affected = $updStmt->rowCount();
+
+            if (!empty($existing['citizen_user_id'])) {
+                try {
+                    $uStmt = $pdo->prepare("UPDATE citizen_users SET first_name = :fn, last_name = :ln, updated_at = NOW() WHERE citizen_user_id = :uid");
+                    $uStmt->execute([':fn' => $firstName, ':ln' => $lastName, ':uid' => (int)$existing['citizen_user_id']]);
+                } catch (Throwable $ue) {}
+            }
+
+            $msg = "Updated citizen record for {$firstName} {$lastName}.";
             break;
 
         default:

@@ -141,10 +141,15 @@ try {
             'qr_code_token' => $r['qr_code_token'] ?? '',
             'qr_code_image_url' => $r['qr_code_image_url'] ?? '',
             'household' => !empty($r['household_id']) ? $r['household_id'] : ('HH-' . str_pad($r['citizen_user_id'] ?: $r['verification_id'], 5, '0', STR_PAD_LEFT)),
+            'employment_status' => $r['employment_status'] ?? 'Employed',
             'occupation' => $r['occupation'] ?? 'Resident',
             'mobile' => '09' . substr(preg_replace('/[^0-9]/', '', $r['valid_id_number'] ?? '123456789'), 0, 9),
             'status' => $status,
             'tags' => $tags,
+            'reviewed_by' => !empty($r['reviewed_by']) ? $r['reviewed_by'] : 'Staff Reviewer',
+            'admin_action_notes' => trim($r['admin_action_notes'] ?? ''),
+            'submitted_at_raw' => $r['submitted_at'] ?? '',
+            'reviewed_at_raw' => $r['reviewed_at'] ?? '',
             'date' => $subDate->format('M d, Y'),
             'updated' => $updDate->format('M d, Y'),
             'issued_date' => $updDate->format('M d, Y'),
@@ -161,9 +166,9 @@ try {
                 $clean = ltrim($u, '/');
                 $isLocal = (PHP_OS_FAMILY === 'Windows') || (!file_exists('/.dockerenv') && empty(getenv('DOKPLOY')));
                 if ($isLocal) {
-                    if (strpos($clean, 'assets/') === 0) return '../../' + $clean;
-                    if (strpos($clean, 'uploads/') === 0) return '../../assets/' + $clean;
-                    return '../../assets/' + $clean;
+                    if (strpos($clean, 'assets/') === 0) return '../../' . $clean;
+                    if (strpos($clean, 'uploads/') === 0) return '../../assets/' . $clean;
+                    return '../../assets/' . $clean;
                 }
                 if (strpos($clean, 'uploads/') === 0) $clean = 'assets/' . $clean;
                 return '/' . $clean;
@@ -1376,6 +1381,21 @@ function toggleRowActionsMenu(event, buttonElement, citizenId) {
     menu.classList.remove('hidden');
 }
 
+function findRegisteredCitizenById(citizenId) {
+    return (typeof registeredCitizens !== 'undefined' ? registeredCitizens : []).find(
+        c => String(c.id) === String(citizenId) || String(c.citizen_id_number) === String(citizenId) || String(c.raw_id) === String(citizenId)
+    );
+}
+
+function findRowByCitizenId(citizenId) {
+    const rows = document.querySelectorAll('tbody tr[data-district]');
+    for (const row of rows) {
+        const rowCid = row.getAttribute('data-citizen-id') || (row.children[1] ? row.children[1].textContent.trim() : '');
+        if (rowCid === String(citizenId)) return row;
+    }
+    return null;
+}
+
 function handleRowAction(event, action) {
     if (event) {
         event.preventDefault();
@@ -1386,27 +1406,81 @@ function handleRowAction(event, action) {
     const citizenId = menu.dataset.activeId;
     menu.classList.add('hidden');
 
+    const found = findRegisteredCitizenById(citizenId);
+
     if (action === 'view-profile' || action === 'view-card') {
-        const found = (typeof registeredCitizens !== 'undefined' ? registeredCitizens : []).find(c => String(c.id) === String(citizenId) || String(c.citizen_id_number) === String(citizenId) || String(c.raw_id) === String(citizenId));
         if (found && typeof openResidentProfileModal === 'function') {
             openResidentProfileModal(found);
         } else {
-            alert('Resident record details not found for ID: ' + citizenId);
+            showRegistryToast('Resident record details not found for ID: ' + citizenId, 'error');
         }
         return;
-    } else if (action === 'mark-validation') {
-        const rows = document.querySelectorAll('tbody tr[data-district]');
-        rows.forEach(row => {
-            if (row.children[1] && row.children[1].textContent.trim() === citizenId) {
-                row.setAttribute('data-status', 'Pending Validation');
-                const statusCell = row.children[9];
-                if (statusCell) {
-                    statusCell.innerHTML = getStatusBadgeHtml('Pending Validation');
-                }
+    }
+
+    if (action === 'edit-citizen') {
+        if (found) {
+            openEditCitizenModal(found);
+        } else {
+            showRegistryToast('Resident record not found for editing.', 'error');
+        }
+        return;
+    }
+
+    if (action === 'view-household') {
+        if (found) {
+            openViewHouseholdModal(found);
+        } else {
+            showRegistryToast('Household information not found.', 'error');
+        }
+        return;
+    }
+
+    if (action === 'edit-history') {
+        if (found) {
+            openEditHistoryModal(found);
+        } else {
+            showRegistryToast('Edit history not found for this citizen.', 'error');
+        }
+        return;
+    }
+
+    if (action === 'generate-pdf') {
+        if (found) {
+            generateCitizenProfilePdf(found);
+        } else {
+            showRegistryToast('Cannot generate PDF: citizen record not found.', 'error');
+        }
+        return;
+    }
+
+    if (action === 'mark-validation') {
+        const row = findRowByCitizenId(citizenId);
+        if (row) {
+            row.setAttribute('data-status', 'Pending Validation');
+            const statusCell = row.children[9];
+            if (statusCell) {
+                statusCell.innerHTML = getStatusBadgeHtml('Pending Validation');
             }
-        });
+        }
+        if (found) {
+            found.status = 'Pending Validation';
+            found.admin_action_notes = (found.admin_action_notes ? found.admin_action_notes + '\n' : '') + `[${new Date().toLocaleString()}] Marked for re-validation by staff.`;
+        }
         filterCitizensByDistrict();
-    } else if (action === 'archive-record') {
+        showRegistryToast(`Marked ${found ? found.applicant : citizenId} for validation.`, 'success');
+
+        fetch('../../api/admin/bulk-citizens.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                action: 'mark_validation',
+                citizen_ids: [found ? found.raw_id : citizenId]
+            })
+        }).catch(e => console.error('Mark validation error:', e));
+        return;
+    }
+
+    if (action === 'archive-record') {
         const rows = document.querySelectorAll('tbody tr[data-district]');
         rows.forEach(row => {
             const rowCid = row.getAttribute('data-citizen-id') || (row.children[1] ? row.children[1].textContent.trim() : '');
@@ -1756,9 +1830,13 @@ function confirmAssignHousehold() {
     // Update table in UI immediately
     selected.forEach(c => {
         c.row.setAttribute('data-household', hhId);
-        const hhCell = c.row.children[8]; // Household ID column
+        const hhCell = c.row.children[7]; // Household ID column
         if (hhCell) {
-            hhCell.innerHTML = `<span class="px-2 py-0.5 text-[10px] font-bold rounded-md bg-blue-50 text-[#0f53d1] border border-blue-200/80">${hhId}</span>`;
+            hhCell.textContent = hhId;
+        }
+        const rec = findRegisteredCitizenById(c.id);
+        if (rec) {
+            rec.household = hhId;
         }
     });
 
@@ -2108,10 +2186,531 @@ function closeResidentProfileModal() {
     if (modal) modal.classList.add('hidden');
 }
 
-document.addEventListener('keydown', function(e) {
+    document.addEventListener('keydown', function(e) {
     if (e.key === 'Escape') {
         closeResidentProfileModal();
+        closeEditCitizenModal();
+        closeViewHouseholdModal();
+        closeEditHistoryModal();
     }
 });
+</script>
+
+<!-- EDIT CITIZEN MODAL -->
+<div id="editCitizenModal" onclick="if(event.target === this) closeEditCitizenModal()" class="hidden fixed inset-0 z-[9999] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-100 space-y-5 my-8 max-h-[90vh] flex flex-col">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3 shrink-0">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-blue-50 text-[#0f53d1] flex items-center justify-center text-lg border border-blue-100">
+                    <i class="fa-solid fa-user-pen"></i>
+                </div>
+                <div>
+                    <h3 class="text-base font-black text-slate-900">Edit Citizen Profile</h3>
+                    <p id="editCitizenSubTitle" class="text-xs text-slate-500 font-medium">Update resident registry information</p>
+                </div>
+            </div>
+            <button type="button" onclick="closeEditCitizenModal()" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition flex items-center justify-center cursor-pointer">
+                <i class="fa-solid fa-xmark text-sm"></i>
+            </button>
+        </div>
+
+        <form id="editCitizenForm" onsubmit="saveEditedCitizen(event)" class="space-y-4 overflow-y-auto custom-scrollbar pr-1 text-xs flex-1">
+            <input type="hidden" id="editRawId">
+            <input type="hidden" id="editCitizenId">
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="font-bold text-slate-700 block mb-1">First Name <span class="text-rose-500">*</span></label>
+                    <input type="text" id="editFirstName" required class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-[#0f53d1]/30 focus:border-[#0f53d1]">
+                </div>
+                <div>
+                    <label class="font-bold text-slate-700 block mb-1">Middle Name</label>
+                    <input type="text" id="editMiddleName" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-[#0f53d1]/30 focus:border-[#0f53d1]">
+                </div>
+                <div>
+                    <label class="font-bold text-slate-700 block mb-1">Last Name <span class="text-rose-500">*</span></label>
+                    <input type="text" id="editLastName" required class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-[#0f53d1]/30 focus:border-[#0f53d1]">
+                </div>
+                <div>
+                    <label class="font-bold text-slate-700 block mb-1">Suffix</label>
+                    <input type="text" id="editSuffix" placeholder="e.g. Jr., III" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-[#0f53d1]/30 focus:border-[#0f53d1]">
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                    <label class="font-bold text-slate-700 block mb-1">Sex</label>
+                    <select id="editSex" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-semibold text-slate-800 outline-none cursor-pointer">
+                        <option value="Male">Male</option>
+                        <option value="Female">Female</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="font-bold text-slate-700 block mb-1">Civil Status</label>
+                    <select id="editCivilStatus" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-semibold text-slate-800 outline-none cursor-pointer">
+                        <option value="Single">Single</option>
+                        <option value="Married">Married</option>
+                        <option value="Widowed">Widowed</option>
+                        <option value="Separated">Separated</option>
+                        <option value="Divorced / Annulled">Divorced / Annulled</option>
+                        <option value="Common-Law / Live-In">Common-Law / Live-In</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="font-bold text-slate-700 block mb-1">Registry Status</label>
+                    <select id="editCitizenStatus" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-semibold text-slate-800 outline-none cursor-pointer">
+                        <option value="Active">Active</option>
+                        <option value="Inactive">Inactive</option>
+                        <option value="Senior Citizen">Senior Citizen</option>
+                        <option value="Pending Validation">Pending Validation</option>
+                        <option value="Deceased">Deceased</option>
+                        <option value="Transferred Out">Transferred Out</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="font-bold text-slate-700 block mb-1">District</label>
+                    <select id="editDistrict" onchange="populateEditBarangays(this.value)" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-semibold text-slate-800 outline-none cursor-pointer">
+                        <option value="District 1">District 1</option>
+                        <option value="District 2">District 2</option>
+                        <option value="District 3">District 3</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="font-bold text-slate-700 block mb-1">Barangay</label>
+                    <select id="editBarangay" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-semibold text-slate-800 outline-none cursor-pointer"></select>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="sm:col-span-2">
+                    <label class="font-bold text-slate-700 block mb-1">Street Address</label>
+                    <input type="text" id="editStreetAddress" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-[#0f53d1]/30 focus:border-[#0f53d1]">
+                </div>
+                <div>
+                    <label class="font-bold text-slate-700 block mb-1">Household ID</label>
+                    <input type="text" id="editHouseholdId" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-semibold uppercase text-slate-800 outline-none focus:ring-2 focus:ring-[#0f53d1]/30 focus:border-[#0f53d1]">
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="font-bold text-slate-700 block mb-1">Occupation</label>
+                    <input type="text" id="editOccupation" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-[#0f53d1]/30 focus:border-[#0f53d1]">
+                </div>
+                <div>
+                    <label class="font-bold text-slate-700 block mb-1">Edit Remarks (Audit Note)</label>
+                    <input type="text" id="editNote" placeholder="e.g. Updated residential address per barangay clearance" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-[#0f53d1]/30 focus:border-[#0f53d1]">
+                </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
+                <button type="button" onclick="closeEditCitizenModal()" class="px-4 py-2.5 text-xs font-bold text-slate-600 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition cursor-pointer">Cancel</button>
+                <button type="submit" id="saveEditCitizenBtn" class="px-5 py-2.5 text-xs font-bold text-white bg-[#0f53d1] hover:bg-[#0d46b0] rounded-xl transition shadow-xs cursor-pointer flex items-center gap-1.5">
+                    <i class="fa-solid fa-floppy-disk text-xs"></i>
+                    <span>Save Changes</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- VIEW HOUSEHOLD MODAL -->
+<div id="viewHouseholdModal" onclick="if(event.target === this) closeViewHouseholdModal()" class="hidden fixed inset-0 z-[9999] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-100 space-y-5 my-8 max-h-[90vh] flex flex-col">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3 shrink-0">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-lg border border-indigo-100">
+                    <i class="fa-solid fa-house-chimney-user"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h3 class="text-base font-black text-slate-900">Household Registry</h3>
+                        <span id="vhmHouseholdBadge" class="px-2 py-0.5 text-[11px] font-mono font-bold bg-blue-50 text-[#0f53d1] border border-blue-200 rounded-md">HH-00000</span>
+                    </div>
+                    <p id="vhmLocationText" class="text-xs text-slate-500 font-medium">Barangay • District</p>
+                </div>
+            </div>
+            <button type="button" onclick="closeViewHouseholdModal()" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition flex items-center justify-center cursor-pointer">
+                <i class="fa-solid fa-xmark text-sm"></i>
+            </button>
+        </div>
+
+        <div class="space-y-3 overflow-y-auto custom-scrollbar flex-1 text-xs">
+            <div class="p-3 bg-slate-50 rounded-xl border border-slate-200/80 flex items-center justify-between">
+                <div>
+                    <span class="text-[10px] font-bold uppercase text-slate-400 block">Registered Address</span>
+                    <span id="vhmAddressText" class="font-bold text-slate-800">—</span>
+                </div>
+                <span id="vhmMemberCountBadge" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-black text-slate-700">1 Member</span>
+            </div>
+
+            <div id="vhmMembersList" class="space-y-2"></div>
+        </div>
+
+        <div class="flex items-center justify-between gap-2.5 pt-3 border-t border-slate-100 shrink-0">
+            <button type="button" onclick="filterTableToHousehold()" class="px-3.5 py-2 text-xs font-bold text-[#0f53d1] bg-blue-50 border border-blue-200 rounded-xl hover:bg-blue-100 transition cursor-pointer flex items-center gap-1.5">
+                <i class="fa-solid fa-filter text-[11px]"></i>
+                <span>Filter Table by Household</span>
+            </button>
+            <button type="button" onclick="closeViewHouseholdModal()" class="px-4 py-2 text-xs font-bold text-slate-600 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition cursor-pointer">Close</button>
+        </div>
+    </div>
+</div>
+
+<!-- VIEW EDIT HISTORY MODAL -->
+<div id="viewEditHistoryModal" onclick="if(event.target === this) closeEditHistoryModal()" class="hidden fixed inset-0 z-[9999] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-100 space-y-5 my-8 max-h-[90vh] flex flex-col">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3 shrink-0">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center text-lg border border-amber-100">
+                    <i class="fa-solid fa-clock-rotate-left"></i>
+                </div>
+                <div>
+                    <h3 class="text-base font-black text-slate-900">Citizen Audit & Edit History</h3>
+                    <p id="vehmSubtitle" class="text-xs text-slate-500 font-medium">Resident activity log</p>
+                </div>
+            </div>
+            <button type="button" onclick="closeEditHistoryModal()" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition flex items-center justify-center cursor-pointer">
+                <i class="fa-solid fa-xmark text-sm"></i>
+            </button>
+        </div>
+
+        <div class="space-y-4 overflow-y-auto custom-scrollbar flex-1 text-xs">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div class="p-3 bg-slate-50 rounded-xl border border-slate-200/70">
+                    <span class="text-[10px] font-bold uppercase text-slate-400 block">Date Registered</span>
+                    <span id="vehmSubmitted" class="font-bold text-slate-800">—</span>
+                </div>
+                <div class="p-3 bg-slate-50 rounded-xl border border-slate-200/70">
+                    <span class="text-[10px] font-bold uppercase text-slate-400 block">Last Approved / Updated</span>
+                    <span id="vehmReviewed" class="font-bold text-slate-800">—</span>
+                </div>
+                <div class="p-3 bg-slate-50 rounded-xl border border-slate-200/70">
+                    <span class="text-[10px] font-bold uppercase text-slate-400 block">Verified By</span>
+                    <span id="vehmReviewer" class="font-bold text-slate-800">—</span>
+                </div>
+            </div>
+
+            <div>
+                <span class="text-[11px] font-bold uppercase text-slate-500 block mb-2">Recorded Changes & Staff Notes</span>
+                <div id="vehmTimeline" class="space-y-2"></div>
+            </div>
+        </div>
+
+        <div class="flex items-center justify-end pt-3 border-t border-slate-100 shrink-0">
+            <button type="button" onclick="closeEditHistoryModal()" class="px-4 py-2 text-xs font-bold text-slate-600 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition cursor-pointer">Close</button>
+        </div>
+    </div>
+</div>
+
+<script>
+function populateEditBarangays(district, selectedBarangay) {
+    const sel = document.getElementById('editBarangay');
+    if (!sel) return;
+    sel.innerHTML = '';
+    const nums = districtBarangaysMap[district] || districtBarangaysMap['District 1'];
+    let matched = false;
+    nums.forEach(n => {
+        const val = `Barangay ${n}`;
+        const opt = document.createElement('option');
+        opt.value = val;
+        opt.textContent = val;
+        if (selectedBarangay && (selectedBarangay === val || selectedBarangay.startsWith(val + ' ') || selectedBarangay.includes(` ${n} `))) {
+            opt.value = selectedBarangay;
+            opt.textContent = selectedBarangay;
+            opt.selected = true;
+            matched = true;
+        }
+        sel.appendChild(opt);
+    });
+    if (selectedBarangay && !matched) {
+        const customOpt = document.createElement('option');
+        customOpt.value = selectedBarangay;
+        customOpt.textContent = selectedBarangay;
+        customOpt.selected = true;
+        sel.prepend(customOpt);
+    }
+}
+
+function openEditCitizenModal(citizen) {
+    if (!citizen) return;
+    document.getElementById('editRawId').value = citizen.raw_id || '';
+    document.getElementById('editCitizenId').value = citizen.id || '';
+    document.getElementById('editCitizenSubTitle').textContent = `${citizen.id} • ${citizen.full_name || citizen.applicant}`;
+    document.getElementById('editFirstName').value = citizen.first_name || '';
+    document.getElementById('editMiddleName').value = citizen.middle_name || '';
+    document.getElementById('editLastName').value = citizen.last_name || '';
+    document.getElementById('editSuffix').value = citizen.suffix || '';
+    document.getElementById('editSex').value = (citizen.sex === 'Female') ? 'Female' : 'Male';
+    document.getElementById('editCivilStatus').value = citizen.civil_status || 'Single';
+    document.getElementById('editCitizenStatus').value = citizen.status || 'Active';
+    document.getElementById('editDistrict').value = citizen.district || 'District 1';
+    populateEditBarangays(citizen.district || 'District 1', citizen.barangay || '');
+    document.getElementById('editStreetAddress').value = citizen.street_address || '';
+    document.getElementById('editHouseholdId').value = citizen.household || '';
+    document.getElementById('editOccupation').value = citizen.occupation || '';
+    document.getElementById('editNote').value = '';
+    document.getElementById('editCitizenModal').classList.remove('hidden');
+}
+
+function closeEditCitizenModal() {
+    const m = document.getElementById('editCitizenModal');
+    if (m) m.classList.add('hidden');
+}
+
+async function saveEditedCitizen(event) {
+    event.preventDefault();
+    const btn = document.getElementById('saveEditCitizenBtn');
+    const origHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-xs"></i> <span>Saving...</span>';
+
+    const rawId = document.getElementById('editRawId').value;
+    const citizenId = document.getElementById('editCitizenId').value;
+    const firstName = document.getElementById('editFirstName').value.trim();
+    const middleName = document.getElementById('editMiddleName').value.trim();
+    const lastName = document.getElementById('editLastName').value.trim();
+    const suffix = document.getElementById('editSuffix').value.trim();
+    const sex = document.getElementById('editSex').value;
+    const civilStatus = document.getElementById('editCivilStatus').value;
+    const citizenStatus = document.getElementById('editCitizenStatus').value;
+    const district = document.getElementById('editDistrict').value;
+    const barangay = document.getElementById('editBarangay').value;
+    const streetAddress = document.getElementById('editStreetAddress').value.trim();
+    const householdId = document.getElementById('editHouseholdId').value.trim().toUpperCase();
+    const occupation = document.getElementById('editOccupation').value.trim();
+    const editNote = document.getElementById('editNote').value.trim();
+
+    try {
+        const res = await fetch('../../api/admin/bulk-citizens.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                action: 'edit_citizen',
+                citizen_ids: [rawId || citizenId],
+                first_name: firstName,
+                middle_name: middleName,
+                last_name: lastName,
+                suffix: suffix,
+                sex: sex,
+                civil_status: civilStatus,
+                citizen_status: citizenStatus,
+                district: district,
+                barangay: barangay,
+                street_address: streetAddress,
+                household_id: householdId,
+                occupation: occupation,
+                edit_note: editNote || `Updated profile (${lastName}, ${firstName}; ${barangay})`
+            })
+        });
+        const data = await res.json();
+        if (!res.ok || data.status !== 'success') {
+            throw new Error(data.message || 'Failed to update citizen.');
+        }
+
+        const fullName = `${lastName}, ${firstName}${middleName ? ' ' + middleName : ''}${suffix ? ' ' + suffix : ''}`.trim();
+        const rec = findRegisteredCitizenById(citizenId) || findRegisteredCitizenById(rawId);
+        if (rec) {
+            rec.first_name = firstName;
+            rec.middle_name = middleName;
+            rec.last_name = lastName;
+            rec.suffix = suffix;
+            rec.full_name = fullName;
+            rec.name = fullName;
+            rec.applicant = `${firstName} ${lastName}`.trim();
+            rec.sex = sex;
+            rec.civil_status = civilStatus;
+            rec.status = citizenStatus;
+            rec.district = district;
+            rec.barangay = barangay;
+            rec.street_address = streetAddress;
+            rec.household = householdId || rec.household;
+            rec.occupation = occupation || rec.occupation;
+            rec.admin_action_notes = (rec.admin_action_notes ? rec.admin_action_notes + '\n' : '') +
+                `[${new Date().toLocaleString()}] Profile Edited: ${editNote || `Updated profile (${lastName}, ${firstName})`}`;
+        }
+
+        const row = findRowByCitizenId(citizenId);
+        if (row) {
+            row.setAttribute('data-full-name', fullName);
+            row.setAttribute('data-sex', sex);
+            row.setAttribute('data-civil-status', civilStatus);
+            row.setAttribute('data-status', citizenStatus);
+            row.setAttribute('data-district', district);
+            row.setAttribute('data-barangay', barangay);
+            if (householdId) row.setAttribute('data-household', householdId);
+
+            const nameSpan = row.children[2]?.querySelector('span');
+            if (nameSpan) nameSpan.textContent = fullName;
+            if (row.children[4]) row.children[4].textContent = sex;
+            if (row.children[5]) row.children[5].textContent = district;
+            if (row.children[6]) row.children[6].textContent = barangay;
+            if (row.children[7] && householdId) row.children[7].textContent = householdId;
+            if (row.children[9]) row.children[9].innerHTML = getStatusBadgeHtml(citizenStatus);
+        }
+
+        closeEditCitizenModal();
+        filterCitizensByDistrict();
+        showRegistryToast(data.message || 'Citizen profile updated.', 'success');
+    } catch (err) {
+        console.error('Edit citizen error:', err);
+        showRegistryToast(err.message || 'Could not update citizen record.', 'error');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+    }
+}
+
+let activeHouseholdFilterId = '';
+
+function openViewHouseholdModal(citizen) {
+    if (!citizen) return;
+    const hhId = citizen.household || 'N/A';
+    activeHouseholdFilterId = hhId;
+    document.getElementById('vhmHouseholdBadge').textContent = hhId;
+    document.getElementById('vhmLocationText').textContent = `${citizen.barangay || 'Barangay'}, ${citizen.district || 'District'}`;
+    document.getElementById('vhmAddressText').textContent = citizen.street_address
+        ? `${citizen.street_address}, ${citizen.barangay || ''}`
+        : `${citizen.barangay || ''}, ${citizen.district || ''}`;
+
+    const members = (typeof registeredCitizens !== 'undefined' ? registeredCitizens : []).filter(c => c.household === hhId);
+    const list = members.length ? members : [citizen];
+    document.getElementById('vhmMemberCountBadge').textContent = `${list.length} Member${list.length > 1 ? 's' : ''}`;
+
+    const container = document.getElementById('vhmMembersList');
+    container.innerHTML = list.map(m => `
+        <div class="p-3 bg-white border border-slate-200 rounded-xl flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+                <img src="${escapeHtml(m.avatar || '')}" class="w-9 h-9 rounded-full border border-slate-200 object-cover shrink-0" alt="Member">
+                <div class="min-w-0">
+                    <p class="font-bold text-slate-900 truncate">${escapeHtml(m.full_name || m.name || m.applicant)}</p>
+                    <p class="text-[11px] text-slate-500">${escapeHtml(m.id)} • ${escapeHtml(m.age)} yrs • ${escapeHtml(m.sex)} • ${escapeHtml(m.civil_status)}</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+                ${getStatusBadgeHtml(m.status || 'Active')}
+                <button type="button" onclick="closeViewHouseholdModal(); openResidentProfileModal(findRegisteredCitizenById('${escapeHtml(m.id)}'))" class="px-2.5 py-1 text-[11px] font-bold text-[#0f53d1] bg-blue-50 hover:bg-blue-100 rounded-lg transition cursor-pointer">Profile</button>
+            </div>
+        </div>
+    `).join('');
+
+    document.getElementById('viewHouseholdModal').classList.remove('hidden');
+}
+
+function closeViewHouseholdModal() {
+    const m = document.getElementById('viewHouseholdModal');
+    if (m) m.classList.add('hidden');
+}
+
+function filterTableToHousehold() {
+    closeViewHouseholdModal();
+    const searchInput = document.getElementById('searchInput');
+    if (searchInput && activeHouseholdFilterId) {
+        searchInput.value = activeHouseholdFilterId;
+        filterCitizensByDistrict();
+        showRegistryToast(`Filtered table to household ${activeHouseholdFilterId}.`, 'success');
+    }
+}
+
+function openEditHistoryModal(citizen) {
+    if (!citizen) return;
+    document.getElementById('vehmSubtitle').textContent = `${citizen.id} • ${citizen.full_name || citizen.applicant}`;
+    document.getElementById('vehmSubmitted').textContent = citizen.date || 'N/A';
+    document.getElementById('vehmReviewed').textContent = citizen.updated || 'N/A';
+    document.getElementById('vehmReviewer').textContent = citizen.reviewed_by || 'Staff Reviewer';
+
+    const timeline = document.getElementById('vehmTimeline');
+    const rawNotes = (citizen.admin_action_notes || '').split('\n').map(l => l.trim()).filter(Boolean);
+
+    if (rawNotes.length === 0) {
+        timeline.innerHTML = `
+            <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-500 font-medium">
+                <i class="fa-solid fa-circle-check text-emerald-500 mr-1.5"></i>
+                Application approved on ${escapeHtml(citizen.updated || 'N/A')} by ${escapeHtml(citizen.reviewed_by || 'Admin')}. No subsequent edits recorded.
+            </div>
+        `;
+    } else {
+        timeline.innerHTML = rawNotes.slice().reverse().map(line => `
+            <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-start gap-2.5">
+                <i class="fa-solid fa-clock-rotate-left text-[#0f53d1] mt-0.5 text-[11px] shrink-0"></i>
+                <span class="font-medium text-slate-700 leading-relaxed">${escapeHtml(line)}</span>
+            </div>
+        `).join('');
+    }
+
+    document.getElementById('viewEditHistoryModal').classList.remove('hidden');
+}
+
+function closeEditHistoryModal() {
+    const m = document.getElementById('viewEditHistoryModal');
+    if (m) m.classList.add('hidden');
+}
+
+function generateCitizenProfilePdf(citizen) {
+    if (!citizen) return;
+    const printWin = window.open('', '_blank', 'width=850,height=720');
+    if (!printWin) {
+        showRegistryToast('Pop-up blocked. Please allow pop-ups to generate the PDF.', 'warning');
+        return;
+    }
+
+    const qrBlock = citizen.qr_code_image_url
+        ? `<img src="${escapeHtml(citizen.qr_code_image_url)}" alt="QR Code" style="width:92px;height:92px;border:1px solid #cbd5e1;border-radius:8px;padding:4px;">`
+        : '';
+
+    printWin.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Citizen Profile - ${escapeHtml(citizen.id)}</title>
+            <style>
+                body { font-family: Arial, sans-serif; color: #0f172a; padding: 28px; }
+                .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0f53d1; padding-bottom: 14px; margin-bottom: 18px; }
+                .title h1 { margin: 0; font-size: 18px; color: #0f53d1; }
+                .title p { margin: 4px 0 0; font-size: 12px; color: #475569; }
+                .badge { display: inline-block; padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: bold; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+                .grid { width: 100%; border-collapse: collapse; margin-top: 12px; }
+                .grid th, .grid td { border: 1px solid #cbd5e1; padding: 9px 12px; text-align: left; font-size: 12px; }
+                .grid th { background: #f8fafc; width: 28%; color: #475569; text-transform: uppercase; font-size: 10px; letter-spacing: .04em; }
+                .footer { margin-top: 44px; display: flex; justify-content: space-between; font-size: 11px; color: #475569; }
+                .sig { border-top: 1px solid #64748b; width: 220px; text-align: center; padding-top: 6px; font-weight: bold; color: #0f172a; }
+            </style>
+        </head>
+        <body>
+            <div class="header">
+                <div class="title">
+                    <h1>CITY OF CALOOCAN • CITIZEN REGISTRY PROFILE</h1>
+                    <p>Citizen Information and Engagement Platform (Civentral)</p>
+                    <p style="margin-top:6px;"><strong>Registry ID:</strong> ${escapeHtml(citizen.id)} &nbsp;|&nbsp; <span class="badge">${escapeHtml(citizen.status || 'Active')}</span></p>
+                </div>
+                ${qrBlock}
+            </div>
+            <table class="grid">
+                <tr><th>Full Name</th><td><strong>${escapeHtml(citizen.full_name || citizen.name)}</strong></td></tr>
+                <tr><th>Age / Sex</th><td>${escapeHtml(citizen.age)} years old / ${escapeHtml(citizen.sex)}</td></tr>
+                <tr><th>Birth Date</th><td>${escapeHtml(citizen.birth_date || 'N/A')}</td></tr>
+                <tr><th>Civil Status</th><td>${escapeHtml(citizen.civil_status || 'N/A')}</td></tr>
+                <tr><th>Occupation</th><td>${escapeHtml(citizen.occupation || 'N/A')}</td></tr>
+                <tr><th>District &amp; Barangay</th><td>${escapeHtml(citizen.barangay || '')}, ${escapeHtml(citizen.district || '')}</td></tr>
+                <tr><th>Street Address</th><td>${escapeHtml(citizen.street_address || 'N/A')}</td></tr>
+                <tr><th>Household ID</th><td>${escapeHtml(citizen.household || 'N/A')}</td></tr>
+                <tr><th>Valid ID Presented</th><td>${escapeHtml(citizen.valid_id_type || '')} (${escapeHtml(citizen.valid_id_number || 'N/A')})</td></tr>
+                <tr><th>Date Registered</th><td>${escapeHtml(citizen.date || 'N/A')}</td></tr>
+                <tr><th>Issued / Valid Until</th><td>${escapeHtml(citizen.issued_date || 'N/A')} — ${escapeHtml(citizen.valid_until || 'N/A')}</td></tr>
+            </table>
+            <div class="footer">
+                <div>Generated on ${new Date().toLocaleString()}<br>Verified by: <strong>${escapeHtml(citizen.reviewed_by || 'Registry Officer')}</strong></div>
+                <div class="sig">Authorized City Registrar</div>
+            </div>
+        </body>
+        </html>
+    `);
+    printWin.document.close();
+    printWin.focus();
+    setTimeout(() => { printWin.print(); }, 250);
+}
 </script>
 <?php include '../../includes/footer.php'; ?>

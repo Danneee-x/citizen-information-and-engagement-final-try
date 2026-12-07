@@ -72,6 +72,37 @@ try {
         return 0;
     };
 
+    $collectCitizenUserIds = function (array $ids) use ($pdo, $resolveVid): array {
+        $findUidStmt = $pdo->prepare("SELECT DISTINCT citizen_user_id FROM citizen_verifications WHERE (citizen_id_number = :cid OR verification_id = :vid) AND citizen_user_id IS NOT NULL");
+        $uids = [];
+        foreach ($ids as $id) {
+            $findUidStmt->execute([':cid' => (string)$id, ':vid' => $resolveVid($id)]);
+            foreach ($findUidStmt->fetchAll(PDO::FETCH_COLUMN) as $uid) {
+                if ((int)$uid > 0) {
+                    $uids[(int)$uid] = true;
+                }
+            }
+        }
+        return array_keys($uids);
+    };
+
+    $syncRegistryCompleted = function (array $userIds) use ($pdo): void {
+        if (empty($userIds)) {
+            return;
+        }
+        try {
+            $chkStmt = $pdo->prepare("SELECT COUNT(*) FROM citizen_verifications WHERE citizen_user_id = ? AND verification_status = 'Approved' AND COALESCE(is_archived, 0) = 0 AND COALESCE(citizen_status, '') != 'Archived'");
+            $updUserStmt = $pdo->prepare("UPDATE citizen_users SET registry_completed = ?, updated_at = NOW() WHERE citizen_user_id = ?");
+            foreach ($userIds as $uid) {
+                $chkStmt->execute([$uid]);
+                $hasActiveApproved = ((int)$chkStmt->fetchColumn() > 0) ? 1 : 0;
+                $updUserStmt->execute([$hasActiveApproved, $uid]);
+            }
+        } catch (Exception $e) {
+            // Best-effort sync with citizen_users
+        }
+    };
+
     $affected = 0;
 
     switch ($action) {
@@ -132,6 +163,7 @@ try {
 
         case 'archive':
             $reason = trim($input['reason'] ?? 'Archived by administrator.');
+            $syncUserIds = $collectCitizenUserIds($citizenIds);
             $stmt = $pdo->prepare("
                 UPDATE citizen_verifications 
                 SET is_archived = 1,
@@ -143,10 +175,12 @@ try {
                 $stmt->execute([':reason' => $reason, ':cid' => (string)$id, ':vid' => $resolveVid($id)]);
                 $affected += $stmt->rowCount();
             }
+            $syncRegistryCompleted($syncUserIds);
             $msg = count($citizenIds) . " citizen record(s) archived successfully.";
             break;
 
         case 'unarchive':
+            $syncUserIds = $collectCitizenUserIds($citizenIds);
             $stmt = $pdo->prepare("
                 UPDATE citizen_verifications 
                 SET is_archived = 0,
@@ -166,6 +200,7 @@ try {
                 $stmt->execute([':cid' => (string)$id, ':vid' => $resolveVid($id)]);
                 $affected += $stmt->rowCount();
             }
+            $syncRegistryCompleted($syncUserIds);
             $msg = "{$affected} citizen record(s) unarchived and restored successfully.";
             break;
 

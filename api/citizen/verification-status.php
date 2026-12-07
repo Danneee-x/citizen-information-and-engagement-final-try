@@ -53,7 +53,22 @@ try {
         exit;
     }
 
+    // Exclude archived records so archived citizens can re-apply as first-time applicants
+    $colsStmt = $pdo->query("SHOW COLUMNS FROM citizen_verifications");
+    $existingCols = $colsStmt ? $colsStmt->fetchAll(PDO::FETCH_COLUMN) : [];
+    $buildArchiveFilter = function (string $prefix = '') use ($existingCols): string {
+        $sql = '';
+        if (in_array('is_archived', $existingCols, true)) {
+            $sql .= " AND COALESCE({$prefix}is_archived, 0) = 0";
+        }
+        if (in_array('citizen_status', $existingCols, true)) {
+            $sql .= " AND COALESCE({$prefix}citizen_status, '') != 'Archived'";
+        }
+        return $sql;
+    };
+
     if ($userId > 0) {
+        $archiveWhere = $buildArchiveFilter('');
         $stmt = $pdo->prepare("SELECT 
             verification_id, citizen_id_number, citizen_user_id,
             first_name, middle_name, last_name, suffix, sex,
@@ -65,11 +80,12 @@ try {
             verification_status, rejection_reason, admin_action_notes,
             reviewed_by, reviewed_at, submitted_at, updated_at
             FROM citizen_verifications 
-            WHERE citizen_user_id = ? 
+            WHERE citizen_user_id = ? {$archiveWhere}
             ORDER BY verification_id DESC 
             LIMIT 1");
         $stmt->execute([$userId]);
     } else {
+        $archiveWhere = $buildArchiveFilter('v.');
         // Fallback search by email in citizen_users
         $stmt = $pdo->prepare("SELECT 
             v.verification_id, v.citizen_id_number, v.citizen_user_id,
@@ -83,7 +99,7 @@ try {
             v.reviewed_by, v.reviewed_at, v.submitted_at, v.updated_at
             FROM citizen_verifications v
             INNER JOIN citizen_users u ON v.citizen_user_id = u.citizen_user_id
-            WHERE u.email = ?
+            WHERE u.email = ? {$archiveWhere}
             ORDER BY v.verification_id DESC 
             LIMIT 1");
         $stmt->execute([$email]);

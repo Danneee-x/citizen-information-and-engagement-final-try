@@ -58,6 +58,9 @@ try {
     if (!in_array('is_archived', $checkCols)) {
         $pdo->exec("ALTER TABLE citizen_verifications ADD COLUMN `is_archived` TINYINT(1) DEFAULT 0");
     }
+    if (!in_array('admin_action_notes', $checkCols)) {
+        $pdo->exec("ALTER TABLE citizen_verifications ADD COLUMN `admin_action_notes` TEXT NULL");
+    }
 
     $resolveVid = static function ($id): int {
         if (is_numeric($id)) {

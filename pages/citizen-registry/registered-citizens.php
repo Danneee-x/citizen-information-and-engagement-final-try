@@ -1635,7 +1635,7 @@ function getSelectedRowsData() {
                 barangay: row.getAttribute('data-barangay') || '',
                 district: row.getAttribute('data-district') || '',
                 status: row.getAttribute('data-status') || '',
-                household: row.getAttribute('data-household') || row.children[8]?.innerText?.trim() || ''
+                household: row.getAttribute('data-household') || row.children[7]?.innerText?.trim() || ''
             });
         }
     });
@@ -1743,8 +1743,18 @@ function printSelectedCitizensRoster() {
 }
 
 // -------------------------------------------------------------
-// TOAST NOTIFICATIONS HELPER
+// TOAST NOTIFICATIONS & HTML ESCAPING HELPERS
 // -------------------------------------------------------------
+function escapeHtml(text) {
+    if (text === null || text === undefined) return '';
+    return String(text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+}
+
 function showRegistryToast(message, type = 'success') {
     let toast = document.getElementById('registryFloatingToast');
     if (!toast) {
@@ -1892,51 +1902,73 @@ function closeArchiveCitizensModal() {
     if (modal) modal.classList.add('hidden');
 }
 
-function confirmArchiveCitizens() {
+async function confirmArchiveCitizens() {
     const selected = getSelectedRowsData();
     if (selected.length === 0) return;
 
     const reasonSelect = document.getElementById('archiveReasonSelect');
     const reasonText = reasonSelect ? reasonSelect.value : 'Administrative archiving';
     const citizenIds = selected.map(s => s.id);
+    const confirmBtn = document.getElementById('confirmArchiveBtn');
+    const origBtnHtml = confirmBtn ? confirmBtn.innerHTML : '';
 
-    // Animate and hide rows
-    selected.forEach(c => {
-        c.row.style.transition = 'all 0.3s ease-out';
-        c.row.style.opacity = '0';
-        c.row.style.transform = 'scale(0.95)';
-        setTimeout(() => {
-            c.row.style.display = 'none';
-            const cb = c.row.querySelector('.citizen-row-checkbox');
-            if (cb) cb.checked = false;
-            updateSelectAllState();
-        }, 300);
-    });
+    if (confirmBtn) {
+        confirmBtn.disabled = true;
+        confirmBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-xs"></i> <span>Archiving...</span>';
+    }
 
-    closeArchiveCitizensModal();
-    showRegistryToast(`Archived ${selected.length} citizen record(s).`, 'success');
+    try {
+        const res = await fetch('../../api/admin/bulk-citizens.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                action: 'archive',
+                reason: reasonText,
+                citizen_ids: citizenIds
+            })
+        });
+        const data = await res.json();
+        if (!res.ok || !data || data.status !== 'success') {
+            throw new Error((data && data.message) ? data.message : 'Failed to archive selected citizen(s).');
+        }
 
-    // Persist to database
-    fetch('../../api/admin/bulk-citizens.php', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            action: 'archive',
-            reason: reasonText,
-            citizen_ids: citizenIds
-        })
-    })
-    .then(r => r.json())
-    .then(data => {
-        if (data && data.status === 'success') {
-            const badge = document.getElementById('archivedCountBadge');
-            if (badge) {
-                const curr = parseInt((badge.textContent || '0').replace(/,/g, ''), 10) || 0;
-                badge.textContent = (curr + (data.affected_count || selected.length)).toLocaleString();
+        // Remove archived rows from registeredCitizens array and DOM
+        const archivedSet = new Set(citizenIds.map(String));
+        if (typeof registeredCitizens !== 'undefined' && Array.isArray(registeredCitizens)) {
+            for (let i = registeredCitizens.length - 1; i >= 0; i--) {
+                const c = registeredCitizens[i];
+                if (archivedSet.has(String(c.id)) || archivedSet.has(String(c.citizen_id_number)) || archivedSet.has(String(c.raw_id))) {
+                    registeredCitizens.splice(i, 1);
+                }
             }
         }
-    })
-    .catch(e => console.error('Archive error:', e));
+
+        selected.forEach(c => {
+            if (c.row && c.row.parentNode) {
+                c.row.remove();
+            }
+        });
+
+        closeArchiveCitizensModal();
+        filterCitizensByDistrict();
+        updateSelectAllState();
+
+        const badge = document.getElementById('archivedCountBadge');
+        if (badge) {
+            const curr = parseInt((badge.textContent || '0').replace(/,/g, ''), 10) || 0;
+            badge.textContent = (curr + (data.affected_count || selected.length)).toLocaleString();
+        }
+
+        showRegistryToast(data.message || `Archived ${selected.length} citizen record(s).`, 'success');
+    } catch (e) {
+        console.error('Archive error:', e);
+        showRegistryToast(e.message || 'Archive failed. Please try again.', 'error');
+    } finally {
+        if (confirmBtn) {
+            confirmBtn.disabled = false;
+            confirmBtn.innerHTML = origBtnHtml;
+        }
+    }
 }
 
 function archiveSelectedCitizens() {
@@ -2050,7 +2082,7 @@ document.addEventListener('keydown', function(e) {
             <button type="button" onclick="closeArchiveCitizensModal()" class="px-4 py-2.5 text-xs font-bold text-slate-600 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition cursor-pointer">
                 Cancel
             </button>
-            <button type="button" onclick="confirmArchiveCitizens()" class="px-5 py-2.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition shadow-xs cursor-pointer flex items-center gap-1.5">
+            <button type="button" id="confirmArchiveBtn" onclick="confirmArchiveCitizens()" class="px-5 py-2.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition shadow-xs cursor-pointer flex items-center gap-1.5">
                 <i class="fa-solid fa-box-archive text-xs"></i>
                 <span>Confirm Archive</span>
             </button>

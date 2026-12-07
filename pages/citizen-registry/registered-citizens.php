@@ -6,6 +6,7 @@ require_once __DIR__ . '/../../src/bootstrap.php';
 require_once __DIR__ . '/../../config/database.php';
 
 $citizens = [];
+$archivedCount = 0;
 $counts = [
     'total' => 0,
     'active' => 0,
@@ -60,11 +61,7 @@ try {
         'duplicate_notes' => 'TEXT NULL',
         'household_id' => 'VARCHAR(50) NULL',
         'citizen_status' => 'VARCHAR(50) DEFAULT "Active"',
-        'is_archived' => 'TINYINT(1) DEFAULT 0',
-        'confidence_score' => 'TINYINT UNSIGNED NULL DEFAULT NULL',
-        'verification_method' => "ENUM('Automated', 'Manual', 'Hybrid') NOT NULL DEFAULT 'Manual'",
-        'automated_checks_json' => 'JSON NULL DEFAULT NULL',
-        'processing_seconds' => 'DECIMAL(5,2) NULL DEFAULT NULL'
+        'is_archived' => 'TINYINT(1) DEFAULT 0'
     ];
     foreach ($needed as $col => $type) {
         if (!in_array($col, $cols)) {
@@ -72,14 +69,15 @@ try {
         }
     }
 
-    // Real Metrics Query: ONLY Approved citizens are registered citizens
+    // Real Metrics Query: ONLY Approved & non-archived citizens are registered citizens
     $metricStmt = $pdo->query("SELECT 
         COUNT(*) as total_records,
-        SUM(CASE WHEN verification_status = 'Approved' THEN 1 ELSE 0 END) as approved_count,
-        SUM(CASE WHEN verification_status = 'Approved' AND TIMESTAMPDIFF(YEAR, birth_date, CURDATE()) >= 60 THEN 1 ELSE 0 END) as senior_count,
-        SUM(CASE WHEN verification_status = 'Approved' AND civil_status IN ('Widowed', 'Separated', 'Divorced / Annulled', 'Common-Law / Live-In') THEN 1 ELSE 0 END) as solo_parent_count,
-        SUM(CASE WHEN verification_status IN ('Pending', 'Under_Review') THEN 1 ELSE 0 END) as pending_count,
-        SUM(CASE WHEN verification_status = 'Approved' AND DATE(COALESCE(reviewed_at, submitted_at)) >= DATE_SUB(CURDATE(), INTERVAL 30 DAY) THEN 1 ELSE 0 END) as new_regs_count
+        SUM(CASE WHEN verification_status = 'Approved' AND COALESCE(is_archived, 0) = 0 THEN 1 ELSE 0 END) as approved_count,
+        SUM(CASE WHEN verification_status = 'Approved' AND COALESCE(is_archived, 0) = 0 AND TIMESTAMPDIFF(YEAR, birth_date, CURDATE()) >= 60 THEN 1 ELSE 0 END) as senior_count,
+        SUM(CASE WHEN verification_status = 'Approved' AND COALESCE(is_archived, 0) = 0 AND civil_status IN ('Widowed', 'Separated', 'Divorced / Annulled', 'Common-Law / Live-In') THEN 1 ELSE 0 END) as solo_parent_count,
+        SUM(CASE WHEN verification_status IN ('Pending', 'Under_Review') AND COALESCE(is_archived, 0) = 0 THEN 1 ELSE 0 END) as pending_count,
+        SUM(CASE WHEN verification_status = 'Approved' AND COALESCE(is_archived, 0) = 0 AND DATE(COALESCE(reviewed_at, submitted_at)) >= DATE_SUB(CURDATE(), INTERVAL 30 DAY) THEN 1 ELSE 0 END) as new_regs_count,
+        SUM(CASE WHEN COALESCE(is_archived, 0) = 1 OR citizen_status = 'Archived' THEN 1 ELSE 0 END) as archived_count
         FROM citizen_verifications");
     $stats = $metricStmt->fetch(PDO::FETCH_ASSOC);
 
@@ -89,6 +87,7 @@ try {
     $counts['solo_parent'] = (int)($stats['solo_parent_count'] ?? 0);
     $counts['pending']     = (int)($stats['pending_count'] ?? 0);
     $counts['new_regs']    = (int)($stats['new_regs_count'] ?? 0);
+    $archivedCount         = (int)($stats['archived_count'] ?? 0);
     $counts['pwd']         = 0;
     $counts['four_ps']     = 0;
 
@@ -146,10 +145,6 @@ try {
             'mobile' => '09' . substr(preg_replace('/[^0-9]/', '', $r['valid_id_number'] ?? '123456789'), 0, 9),
             'status' => $status,
             'tags' => $tags,
-            'confidence_score' => isset($r['confidence_score']) && $r['confidence_score'] !== null ? (int)$r['confidence_score'] : null,
-            'verification_method' => $r['verification_method'] ?? 'Manual',
-            'reviewed_by' => !empty($r['reviewed_by']) ? $r['reviewed_by'] : 'Staff Reviewer',
-            'processing_seconds' => !empty($r['processing_seconds']) ? (float)$r['processing_seconds'] : null,
             'date' => $subDate->format('M d, Y'),
             'updated' => $updDate->format('M d, Y'),
             'issued_date' => $updDate->format('M d, Y'),
@@ -299,10 +294,19 @@ include '../../includes/sidebar.php';
 <main class="flex-1 p-4 md:p-6 lg:p-8 w-full overflow-y-auto bg-slate-50/50 min-h-[calc(100vh-4rem)]">
     
     <!-- Breadcrumb Header -->
-    <div class="flex items-center space-x-2 text-xs font-bold uppercase tracking-wider text-slate-400 mb-6">
-        <span>Citizen Registry</span>
-        <i class="fa-solid fa-chevron-right text-[8px] opacity-60"></i>
-        <span class="text-brand-dark">Registered Citizens</span>
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
+        <div class="flex items-center space-x-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+            <span>Citizen Registry</span>
+            <i class="fa-solid fa-chevron-right text-[8px] opacity-60"></i>
+            <span class="text-brand-dark">Registered Citizens</span>
+        </div>
+        <div class="flex items-center gap-2.5 flex-wrap">
+            <a href="citizen-archives.php" class="px-3.5 py-2 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl hover:bg-rose-100 transition cursor-pointer flex items-center gap-2 shadow-xs">
+                <i class="fa-solid fa-box-archive text-[11px]"></i>
+                <span>Citizen Archives</span>
+                <span id="archivedCountBadge" class="px-1.5 py-0.5 text-[10px] font-black bg-rose-600 text-white rounded-md leading-none"><?php echo number_format($archivedCount); ?></span>
+            </a>
+        </div>
     </div>
     <!-- KPI Cards Row (2 lines x 4 boxes on desktop, responsive on smaller screens) -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
@@ -599,6 +603,9 @@ include '../../includes/sidebar.php';
                         <button onclick="openArchiveCitizensModal()" class="whitespace-nowrap px-3 py-2 text-[11px] font-bold text-red-600 bg-white border border-red-100 rounded-lg hover:bg-red-50 transition cursor-pointer flex items-center gap-1.5 shadow-2xs">
                             <i class="fa-solid fa-box-archive opacity-80"></i> Archive Selected
                         </button>
+                        <a href="citizen-archives.php" class="whitespace-nowrap px-3 py-2 text-[11px] font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100 transition cursor-pointer flex items-center gap-1.5 shadow-2xs" title="Open Archived Citizen Records">
+                            <i class="fa-solid fa-folder-open text-rose-500"></i> View Archives
+                        </a>
                     </div>
                 </div>
 
@@ -1402,10 +1409,14 @@ function handleRowAction(event, action) {
     } else if (action === 'archive-record') {
         const rows = document.querySelectorAll('tbody tr[data-district]');
         rows.forEach(row => {
-            if (row.children[1] && row.children[1].textContent.trim() === citizenId) {
-                row.style.display = 'none';
+            const rowCid = row.getAttribute('data-citizen-id') || (row.children[1] ? row.children[1].textContent.trim() : '');
+            const cb = row.querySelector('.citizen-row-checkbox');
+            if (cb) {
+                cb.checked = (rowCid === String(citizenId));
             }
         });
+        updateSelectAllState();
+        openArchiveCitizensModal();
     }
 }
 
@@ -1836,7 +1847,18 @@ function confirmArchiveCitizens() {
             reason: reasonText,
             citizen_ids: citizenIds
         })
-    }).catch(e => console.error('Archive error:', e));
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data && data.status === 'success') {
+            const badge = document.getElementById('archivedCountBadge');
+            if (badge) {
+                const curr = parseInt((badge.textContent || '0').replace(/,/g, ''), 10) || 0;
+                badge.textContent = (curr + (data.affected_count || selected.length)).toLocaleString();
+            }
+        }
+    })
+    .catch(e => console.error('Archive error:', e));
 }
 
 function archiveSelectedCitizens() {
@@ -2000,11 +2022,9 @@ document.addEventListener('keydown', function(e) {
                 <div class="flex-1 min-w-0">
                     <h4 id="rpmFullName" class="text-base font-black text-slate-900 truncate">Resident Name</h4>
                     <p id="rpmLocation" class="text-xs text-slate-500 font-medium">Barangay 171, District 1</p>
-                    <div class="flex items-center gap-2 mt-1 flex-wrap">
+                    <div class="flex items-center gap-2 mt-1">
                         <span id="rpmStatusBadge" class="px-2 py-0.5 text-[10px] font-bold rounded-md border bg-emerald-50 text-emerald-700 border-emerald-200">Active</span>
-                        <span id="rpmVerificationBadge" class="px-2 py-0.5 text-[10px] font-bold rounded-md border bg-blue-50 text-blue-700 border-blue-200 flex items-center gap-1">
-                            <span id="rpmVerificationMethodText"><i class="fa-solid fa-robot text-blue-600 text-[9px]"></i> Automated e-KYC</span>
-                        </span>
+                        <span class="text-[10px] text-slate-400 font-medium flex items-center gap-1"><i class="fa-solid fa-shield-halved text-emerald-600"></i>Verified Resident</span>
                     </div>
                 </div>
             </div>
@@ -2077,23 +2097,6 @@ function openResidentProfileModal(citizen) {
     const badgeEl = document.getElementById('rpmStatusBadge');
     if (badgeEl) {
         badgeEl.textContent = citizen.status || 'Active';
-    }
-
-    const verifBadgeEl = document.getElementById('rpmVerificationBadge');
-    const verifTextEl = document.getElementById('rpmVerificationMethodText');
-    if (verifBadgeEl && verifTextEl) {
-        const method = citizen.verification_method || (citizen.confidence_score !== null ? 'Automated' : 'Manual');
-        const score = (citizen.confidence_score !== null && citizen.confidence_score !== undefined) ? `${citizen.confidence_score}%` : '100%';
-        if (method === 'Automated') {
-            verifBadgeEl.className = 'px-2 py-0.5 text-[10px] font-bold rounded-md border bg-emerald-50 text-emerald-700 border-emerald-200 flex items-center gap-1';
-            verifTextEl.innerHTML = `<i class="fa-solid fa-bolt text-emerald-600 text-[9px]"></i> Automated e-KYC (${score})`;
-        } else if (method === 'Hybrid') {
-            verifBadgeEl.className = 'px-2 py-0.5 text-[10px] font-bold rounded-md border bg-blue-50 text-blue-700 border-blue-200 flex items-center gap-1';
-            verifTextEl.innerHTML = `<i class="fa-solid fa-robot text-blue-600 text-[9px]"></i> Hybrid Review (${score})`;
-        } else {
-            verifBadgeEl.className = 'px-2 py-0.5 text-[10px] font-bold rounded-md border bg-slate-100 text-slate-700 border-slate-200 flex items-center gap-1';
-            verifTextEl.innerHTML = `<i class="fa-solid fa-user-check text-slate-600 text-[9px]"></i> Staff Verified (${citizen.reviewed_by || 'Admin'})`;
-        }
     }
 
     const modal = document.getElementById('residentProfileModal');

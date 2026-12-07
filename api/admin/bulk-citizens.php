@@ -2,7 +2,7 @@
 /**
  * Civentral Admin API - Bulk Citizen Actions
  * Endpoint: POST /api/admin/bulk-citizens.php
- * Handles: mark_validation, change_status, assign_household, archive
+ * Handles: mark_validation, change_status, assign_household, archive, unarchive, permanent_delete
  */
 
 header('Content-Type: application/json; charset=utf-8');
@@ -53,6 +53,16 @@ try {
         $pdo->exec("ALTER TABLE citizen_verifications ADD COLUMN `is_archived` TINYINT(1) DEFAULT 0");
     }
 
+    $resolveVid = static function ($id): int {
+        if (is_numeric($id)) {
+            return (int)$id;
+        }
+        if (is_string($id) && preg_match('/^CAL-\d{4}-(\d+)$/i', trim($id), $m)) {
+            return (int)$m[1];
+        }
+        return 0;
+    };
+
     $affected = 0;
 
     switch ($action) {
@@ -64,8 +74,7 @@ try {
                 WHERE citizen_id_number = :cid OR verification_id = :vid
             ");
             foreach ($citizenIds as $id) {
-                $vid = is_numeric($id) ? (int)$id : 0;
-                $stmt->execute([':cid' => (string)$id, ':vid' => $vid]);
+                $stmt->execute([':cid' => (string)$id, ':vid' => $resolveVid($id)]);
                 $affected += $stmt->rowCount();
             }
             $msg = count($citizenIds) . " citizen(s) marked for validation.";
@@ -85,8 +94,7 @@ try {
                 WHERE citizen_id_number = :cid OR verification_id = :vid
             ");
             foreach ($citizenIds as $id) {
-                $vid = is_numeric($id) ? (int)$id : 0;
-                $stmt->execute([':status' => $newStatus, ':status_note' => $newStatus, ':cid' => (string)$id, ':vid' => $vid]);
+                $stmt->execute([':status' => $newStatus, ':status_note' => $newStatus, ':cid' => (string)$id, ':vid' => $resolveVid($id)]);
                 $affected += $stmt->rowCount();
             }
             $msg = "Status changed to '{$newStatus}' for " . count($citizenIds) . " citizen(s).";
@@ -107,8 +115,7 @@ try {
                 WHERE citizen_id_number = :cid OR verification_id = :vid
             ");
             foreach ($citizenIds as $id) {
-                $vid = is_numeric($id) ? (int)$id : 0;
-                $stmt->execute([':hh' => $householdId, ':hh_note' => $householdId, ':cid' => (string)$id, ':vid' => $vid]);
+                $stmt->execute([':hh' => $householdId, ':hh_note' => $householdId, ':cid' => (string)$id, ':vid' => $resolveVid($id)]);
                 $affected += $stmt->rowCount();
             }
             $msg = count($citizenIds) . " citizen(s) linked to household {$householdId}.";
@@ -124,11 +131,104 @@ try {
                 WHERE citizen_id_number = :cid OR verification_id = :vid
             ");
             foreach ($citizenIds as $id) {
-                $vid = is_numeric($id) ? (int)$id : 0;
-                $stmt->execute([':reason' => $reason, ':cid' => (string)$id, ':vid' => $vid]);
+                $stmt->execute([':reason' => $reason, ':cid' => (string)$id, ':vid' => $resolveVid($id)]);
                 $affected += $stmt->rowCount();
             }
             $msg = count($citizenIds) . " citizen record(s) archived successfully.";
+            break;
+
+        case 'unarchive':
+            $stmt = $pdo->prepare("
+                UPDATE citizen_verifications 
+                SET is_archived = 0,
+                    citizen_status = CASE 
+                        WHEN birth_date IS NOT NULL AND birth_date > '1900-01-01' AND TIMESTAMPDIFF(YEAR, birth_date, CURDATE()) >= 60 THEN 'Senior Citizen'
+                        ELSE 'Active'
+                    END,
+                    verification_status = CASE 
+                        WHEN verification_status = 'Superseded' THEN 'Pending'
+                        ELSE verification_status
+                    END,
+                    admin_action_notes = CONCAT(COALESCE(admin_action_notes, ''), '\n[', NOW(), '] Unarchived and restored by administrator.')
+                WHERE (citizen_id_number = :cid OR verification_id = :vid)
+                  AND (COALESCE(is_archived, 0) = 1 OR citizen_status = 'Archived')
+            ");
+            foreach ($citizenIds as $id) {
+                $stmt->execute([':cid' => (string)$id, ':vid' => $resolveVid($id)]);
+                $affected += $stmt->rowCount();
+            }
+            $msg = "{$affected} citizen record(s) unarchived and restored successfully.";
+            break;
+
+        case 'permanent_delete':
+            $pdo->beginTransaction();
+            try {
+                $findStmt = $pdo->prepare("
+                    SELECT verification_id, citizen_user_id
+                    FROM citizen_verifications
+                    WHERE (citizen_id_number = :cid OR verification_id = :vid)
+                      AND (COALESCE(is_archived, 0) = 1 OR citizen_status = 'Archived')
+                ");
+                $delVerifStmt = $pdo->prepare("DELETE FROM citizen_verifications WHERE verification_id = :vid");
+
+                $deletedVids = [];
+                $affectedUserIds = [];
+
+                foreach ($citizenIds as $id) {
+                    $findStmt->execute([':cid' => (string)$id, ':vid' => $resolveVid($id)]);
+                    $matches = $findStmt->fetchAll(PDO::FETCH_ASSOC);
+                    foreach ($matches as $m) {
+                        $vid = (int)$m['verification_id'];
+                        if (!in_array($vid, $deletedVids, true)) {
+                            $deletedVids[] = $vid;
+                            if (!empty($m['citizen_user_id'])) {
+                                $affectedUserIds[] = (int)$m['citizen_user_id'];
+                            }
+                        }
+                    }
+                }
+
+                if (!empty($deletedVids)) {
+                    // Clean up duplicate_flags references if table exists
+                    try {
+                        $delDupStmt = $pdo->prepare("DELETE FROM duplicate_flags WHERE verification_id_a = :vid_a OR verification_id_b = :vid_b");
+                        foreach ($deletedVids as $vid) {
+                            $delDupStmt->execute([':vid_a' => $vid, ':vid_b' => $vid]);
+                        }
+                    } catch (Throwable $dupEx) {
+                        // duplicate_flags may not exist in all environments
+                    }
+
+                    foreach ($deletedVids as $vid) {
+                        $delVerifStmt->execute([':vid' => $vid]);
+                        $affected += $delVerifStmt->rowCount();
+                    }
+
+                    // Reset citizen_users.registry_completed if user no longer has an approved verification
+                    if (!empty($affectedUserIds)) {
+                        try {
+                            $checkUserStmt = $pdo->prepare("SELECT COUNT(*) FROM citizen_verifications WHERE citizen_user_id = :uid AND verification_status = 'Approved' AND COALESCE(is_archived, 0) = 0");
+                            $resetUserStmt = $pdo->prepare("UPDATE citizen_users SET registry_completed = 0, updated_at = NOW() WHERE citizen_user_id = :uid");
+                            foreach (array_unique($affectedUserIds) as $uid) {
+                                $checkUserStmt->execute([':uid' => $uid]);
+                                if ((int)$checkUserStmt->fetchColumn() === 0) {
+                                    $resetUserStmt->execute([':uid' => $uid]);
+                                }
+                            }
+                        } catch (Throwable $userEx) {
+                            // citizen_users sync is best-effort
+                        }
+                    }
+                }
+
+                $pdo->commit();
+            } catch (Throwable $txEx) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $txEx;
+            }
+            $msg = "{$affected} archived citizen record(s) permanently deleted.";
             break;
 
         default:

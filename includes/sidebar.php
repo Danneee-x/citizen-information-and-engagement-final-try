@@ -34,7 +34,7 @@
         'data-changes.php'
       ];
 
-      $citizenRegistryPages = ['registered-citizens.php', 'pending-approvals.php', 'id-verification-logs.php', 'duplicate-flags.php'];
+      $citizenRegistryPages = ['registered-citizens.php', 'pending-approvals.php', 'id-verification-logs.php', 'duplicate-flags.php', 'citizen-archives.php'];
       $feedbackGrievancePages = ['incoming-concerns.php', 'ai-analysis-results.php', 'concern-routing.php', 'resolved-concerns.php', 'community-ratings.php'];
       $certificateIssuancePages = ['certificate-pending-approvals.php', 'certificate-requests.php', 'issued-certificates.php', 'id-issuance.php', 'id-releases.php'];
       $publicConsultationPages = ['manage-surveys.php', 'live-results.php', 'participation-analytics.php', 'published-consultations.php'];
@@ -105,6 +105,7 @@
               <a href="<?php echo $basePath ?? '../'; ?>pages/citizen-registry/pending-approvals.php" class="flex items-center space-x-2 px-3 py-2 text-[11px] rounded-md transition <?php echo $currentPage == 'pending-approvals.php' ? 'text-brand-medium font-black bg-white border border-brand-border/40 shadow-xs' : 'text-slate-500 hover:text-brand-dark'; ?>"><i class="fa-solid fa-clock text-[10px] <?php echo $currentPage == 'pending-approvals.php' ? 'text-brand-medium' : 'opacity-50'; ?>"></i> <span>Pending Approvals</span></a>
               <a href="<?php echo $basePath ?? '../'; ?>pages/citizen-registry/id-verification-logs.php" class="flex items-center space-x-2 px-3 py-2 text-[11px] rounded-md transition <?php echo $currentPage == 'id-verification-logs.php' ? 'text-brand-medium font-black bg-white border border-brand-border/40 shadow-xs' : 'text-slate-500 hover:text-brand-dark'; ?>"><i class="fa-solid fa-address-card text-[10px] <?php echo $currentPage == 'id-verification-logs.php' ? 'text-brand-medium' : 'opacity-50'; ?>"></i> <span>ID Verification Logs</span></a>
               <a href="<?php echo $basePath ?? '../'; ?>pages/citizen-registry/duplicate-flags.php" class="flex items-center space-x-2 px-3 py-2 text-[11px] rounded-md transition <?php echo $currentPage == 'duplicate-flags.php' ? 'text-brand-medium font-black bg-white border border-brand-border/40 shadow-xs' : 'text-slate-500 hover:text-brand-dark'; ?>"><i class="fa-solid fa-flag text-[10px] <?php echo $currentPage == 'duplicate-flags.php' ? 'text-brand-medium' : 'opacity-50'; ?>"></i> <span>Duplicate Flags</span></a>
+              <a href="<?php echo $basePath ?? '../'; ?>pages/citizen-registry/citizen-archives.php" class="flex items-center space-x-2 px-3 py-2 text-[11px] rounded-md transition <?php echo $currentPage == 'citizen-archives.php' ? 'text-brand-medium font-black bg-white border border-brand-border/40 shadow-xs' : 'text-slate-500 hover:text-brand-dark'; ?>"><i class="fa-solid fa-box-archive text-[10px] <?php echo $currentPage == 'citizen-archives.php' ? 'text-brand-medium' : 'opacity-50'; ?>"></i> <span>Citizen Archives</span></a>
             </div>
           </div>
           <?php endif; ?>

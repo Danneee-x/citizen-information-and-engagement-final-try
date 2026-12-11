@@ -30,6 +30,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit;
 }
 
+require_once __DIR__ . '/../../includes/concern_router.php';
+
 // 2. Load .env if available
 $envPath = __DIR__ . '/../../.env';
 if (file_exists($envPath)) {
@@ -236,13 +238,18 @@ function classifyConcernWithGemini($title, $description, $category, $barangay) {
               "Citizen Category: \"{$category}\"\n" .
               "Barangay: \"{$barangay}\"\n\n" .
               "Evaluate the emergency level, public hazard, and best Caloocan LGU department.\n" .
-              "Select assigned_department strictly from one of these official Caloocan City departments:\n" .
-              "- \"Public Assets & Facilities Management (PAFM)\" (for road hazards, potholes, streetlights, bridges, sidewalks)\n" .
-              "- \"Health & Sanitation Management (HSM)\" (for uncollected garbage, waste disposal, public sanitation, vermin)\n" .
-              "- \"Disaster Risk Reduction & Emergency Response (DRRM)\" (for active flooding, clogged main waterways, storm hazards)\n" .
-              "- \"Transport & Mobility Management (TMM)\" (for traffic blockages, illegal parking, public safety/order on roads)\n" .
-              "- \"Social Services Management (SSM)\" (for welfare, indigent assistance, senior citizen support)\n" .
-              "- \"Citizenship Information & Engagement (CIE)\" (for general citizen concerns, public feedback, civic registry)\n\n" .
+              "Select assigned_department strictly from one of these 11 official Caloocan City departments (copy the exact string including acronym in parentheses):\n" .
+              "- \"Citizenship Information & Engagement (CIE)\" (general citizen inquiries, civic engagement, barangay/resident portal feedback)\n" .
+              "- \"Permits & Licensing Management (PLM)\" (business permits, mayor's permit, commercial licensing, franchise/e-permits)\n" .
+              "- \"Social Services Management (SSM)\" (AICS, PWD, senior citizens, solo parent welfare, indigent aid, relief assistance)\n" .
+              "- \"Health & Sanitation Management (HSM)\" (uncollected garbage, waste disposal, septic/sanitation, health centers, immunization, pollution)\n" .
+              "- \"Education & Scholarship (ESMS)\" (municipal scholarships, student grants, tuition assistance, school aid, student registry)\n" .
+              "- \"Disaster Risk Reduction & Emergency Response (DRRM)\" (flooding, clogged drainage/canals, typhoon/fire hazards, emergency rescue)\n" .
+              "- \"Urban Planning Zoning & Housing (UPZH)\" (zoning clearance, housing beneficiaries, subdivision/building compliance, land encroachment)\n" .
+              "- \"Revenue Collection & Treasury Services (RCTS)\" (real property tax, business tax payments, market stall billing, cedula, official receipts)\n" .
+              "- \"Transport & Mobility Management (TMM)\" (public transportation, PUV/jeepney/tricycle terminals, traffic flow, illegal parking, road safety)\n" .
+              "- \"Public Assets & Facilities Management (PAFM)\" (road repairs, potholes, streetlights, bridges, sidewalks, cemeteries, parks, public facilities)\n" .
+              "- \"Information Technology Department (IT)\" (mobile app bugs, web portal outages, OTP/login errors, citizen account technical support)\n\n" .
               "Return a strict JSON object with these exact keys:\n" .
               "{\n" .
               "  \"detected_category\": \"Standard category name\",\n" .
@@ -447,70 +454,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        $textCombo = strtolower($title . ' ' . $description . ' ' . $category);
-
-        // 1. Live Google Gemini Multi-Modal AI Classification
+        // 1. Live Google Gemini Multi-Modal AI Classification + Deterministic Canonical 11-Dept Routing
+        $ruleClassification = classifyConcernRoutingRule($title, $description, $category);
         $geminiResult = classifyConcernWithGemini($title, $description, $category, $barangay);
 
         if ($geminiResult) {
-            $detectedCategory = $geminiResult['detected_category'] ?? $category;
-            $priority = in_array($geminiResult['priority'] ?? '', ['Urgent', 'High', 'Medium', 'Low']) ? $geminiResult['priority'] : 'Medium';
-            $assignedDept = $geminiResult['assigned_department'] ?? 'Caloocan Public Assistance Bureau';
+            $detectedCategory = $geminiResult['detected_category'] ?? $ruleClassification['detected_category'];
+            $priority = in_array($geminiResult['priority'] ?? '', ['Urgent', 'High', 'Medium', 'Low']) ? $geminiResult['priority'] : $ruleClassification['priority'];
+            $assignedDept = normalizeConcernDepartment($geminiResult['assigned_department'] ?? null, $ruleClassification['department']);
             $confidenceScore = $geminiResult['confidence_score'] ?? '98% - Gemini 3.5 Flash';
             $aiReason = $geminiResult['ai_reasoning'] ?? 'Analyzed by Google Gemini AI multi-modal engine.';
             $similarConcerns = 'Analyzed by live Gemini Engine';
         } else {
-            // Fallback: Rule-Based Classifier Simulation
-            $detectedCategory = $category;
-            $priority = 'Medium';
-            $assignedDept = 'Citizenship Information & Engagement (CIE)';
-            $confidenceScore = '95% - Gemini AI Multi-Modal Engine';
-            $aiReason = 'Keyword and category rules applied.';
-            $similarConcerns = 'No duplicate reports found';
-
-            if (strpos($textCombo, 'garbage') !== false || strpos($textCombo, 'waste') !== false || strpos($textCombo, 'trash') !== false || strpos($textCombo, 'dump') !== false || $category === 'Garbage & Waste') {
-                $detectedCategory = 'Garbage & Waste Management';
-                $priority = 'Medium';
-                $assignedDept = 'Health & Sanitation Management (HSM)';
-                $confidenceScore = '97% - Gemini AI Multi-Modal Engine';
-                $aiReason = 'Waste management issue identified near residential area. Auto-routed to Health & Sanitation.';
-                $similarConcerns = '2 similar concerns found within 250m';
-            } else if (strpos($textCombo, 'road') !== false || strpos($textCombo, 'pothole') !== false || strpos($textCombo, 'bridge') !== false || strpos($textCombo, 'crack') !== false || $category === 'Road & Infrastructure') {
-                $detectedCategory = 'Road & Infrastructure Repairs';
-                $priority = 'High';
-                $assignedDept = 'Public Assets & Facilities Management (PAFM)';
-                $confidenceScore = '98% - Gemini AI Multi-Modal Engine';
-                $aiReason = 'Road structural damage poses transportation and pedestrian hazard. Auto-routed to Public Assets.';
-                $similarConcerns = '1 duplicate report merged';
-            } else if (strpos($textCombo, 'flood') !== false || strpos($textCombo, 'drain') !== false || strpos($textCombo, 'canal') !== false || strpos($textCombo, 'waterlog') !== false || $category === 'Flooding & Drainage') {
-                $detectedCategory = 'Flooding & Drainage Maintenance';
-                $priority = 'High';
-                $assignedDept = 'Disaster Risk Reduction & Emergency Response (DRRM)';
-                $confidenceScore = '96% - Gemini AI Multi-Modal Engine';
-                $aiReason = 'Drainage blockage causing waterlogging in local street. Auto-routed to Disaster & Emergency.';
-                $similarConcerns = '3 related flood tickets detected';
-            } else if (strpos($textCombo, 'light') !== false || strpos($textCombo, 'dark') !== false || strpos($textCombo, 'lamp') !== false || strpos($textCombo, 'post') !== false || $category === 'Streetlights') {
-                $detectedCategory = 'Streetlighting & Public Electrical';
-                $priority = 'Medium';
-                $assignedDept = 'Public Assets & Facilities Management (PAFM)';
-                $confidenceScore = '94% - Gemini AI Multi-Modal Engine';
-                $aiReason = 'Lighting disruption affecting nighttime visibility and safety.';
-                $similarConcerns = 'No duplicate reports found';
-            } else if (strpos($textCombo, 'safety') !== false || strpos($textCombo, 'police') !== false || strpos($textCombo, 'hazard') !== false || strpos($textCombo, 'theft') !== false || $category === 'Public Safety') {
-                $detectedCategory = 'Public Safety & Peace Order';
-                $priority = 'Urgent';
-                $assignedDept = 'Transport & Mobility Management (TMM)';
-                $confidenceScore = '99% - Gemini AI Multi-Modal Engine';
-                $aiReason = 'Direct public safety threat requiring urgent dispatch.';
-                $similarConcerns = 'Immediate dispatch alert generated';
-            } else if (strpos($textCombo, 'tree') !== false || strpos($textCombo, 'smoke') !== false || strpos($textCombo, 'pollution') !== false || $category === 'Environment') {
-                $detectedCategory = 'Environmental Protection & Natural Resources';
-                $priority = 'Medium';
-                $assignedDept = 'Health & Sanitation Management (HSM)';
-                $confidenceScore = '93% - Gemini AI Multi-Modal Engine';
-                $aiReason = 'Environmental concern logged for inspection.';
-                $similarConcerns = '1 related environmental ticket';
-            }
+            // Fallback: Canonical 11-Department Rule-Based Classifier
+            $detectedCategory = $ruleClassification['detected_category'];
+            $priority = $ruleClassification['priority'];
+            $assignedDept = $ruleClassification['department'];
+            $confidenceScore = $ruleClassification['confidence'];
+            $aiReason = $ruleClassification['reason'];
+            $similarConcerns = $ruleClassification['similar'];
         }
 
         // Process Photos / Attachments

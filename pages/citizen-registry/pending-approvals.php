@@ -611,12 +611,9 @@ include '../../includes/sidebar.php';
 <div id="pendingDetailDrawer" class="hidden fixed inset-0 z-[9999] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
     <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden transform transition-all my-8 animate-in fade-in zoom-in-95 duration-150 flex flex-col max-h-[90vh]">
         
-        <!-- Modal Light Header with Back button, App ID, Status badge, and Close Button -->
+        <!-- Modal Light Header with App ID, Status badge, and Close Button -->
         <div class="bg-white px-6 py-4.5 flex items-center justify-between border-b border-slate-100 shrink-0">
             <div class="flex items-center gap-3">
-                <button type="button" onclick="closePendingDrawer()" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 flex items-center justify-center transition cursor-pointer" title="Back to Verification Queue">
-                    <i class="fa-solid fa-arrow-left text-sm"></i>
-                </button>
                 <div class="w-10 h-10 rounded-2xl bg-blue-50 text-[#0f53d1] flex items-center justify-center text-lg border border-blue-100 shadow-xs">
                     <i class="fa-solid fa-user-check"></i>
                 </div>
@@ -897,13 +894,6 @@ include '../../includes/sidebar.php';
                 </div>
             </div>
 
-        </div>
-
-        <!-- Modal Bottom Navigation (Close Button) -->
-        <div class="px-6 py-3.5 border-t border-slate-100 bg-slate-50/50 flex items-center justify-end shrink-0">
-            <button type="button" onclick="closePendingDrawer()" class="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs rounded-xl transition cursor-pointer">
-                Close
-            </button>
         </div>
 
     </div>

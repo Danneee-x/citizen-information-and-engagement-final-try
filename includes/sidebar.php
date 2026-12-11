@@ -411,8 +411,10 @@
             </button>
 
             <div id="deptRoutingDropdown" class="<?php echo $isDeptRoutingActive ? '' : 'hidden'; ?> pl-8 pr-2 space-y-0.5 font-medium sidebar-text">
-              <?php foreach ($sidebarRoutingDepts as $rDept):
-                $isDeptItemActive = ($currentPage == 'department-inbox.php' && ($activeRoutingDept === $rDept['key'] || ($activeRoutingDept === '' && $rDept['key'] === 'pafm')));
+              <?php
+                $firstDeptKey = array_key_first($sidebarRoutingDepts);
+                foreach ($sidebarRoutingDepts as $rDept):
+                $isDeptItemActive = ($currentPage == 'department-inbox.php' && ($activeRoutingDept === $rDept['key'] || ($activeRoutingDept === '' && $rDept['key'] === $firstDeptKey)));
               ?>
               <a href="<?php echo $basePath ?? '../'; ?>pages/department-routing/department-inbox.php?dept=<?php echo urlencode($rDept['key']); ?>" class="flex items-center space-x-2 px-3 py-2 text-[11px] rounded-md transition <?php echo $isDeptItemActive ? 'text-brand-medium font-black bg-white border border-brand-border/40 shadow-xs' : 'text-slate-500 hover:text-brand-dark'; ?>"><i class="<?php echo $rDept['icon']; ?> text-[10px] <?php echo $isDeptItemActive ? 'text-brand-medium' : 'opacity-50'; ?>"></i> <span class="truncate"><?php echo htmlspecialchars($rDept['short']); ?></span></a>
               <?php endforeach; ?>

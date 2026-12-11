@@ -6,7 +6,8 @@ require_once __DIR__ . '/../../includes/departments_config.php';
 require_once __DIR__ . '/../../includes/concern_clustering.php';
 
 $allDepartments = getCiventralDepartments();
-$deptParam = trim($_GET['dept'] ?? 'pafm');
+$defaultDeptKey = (string)array_key_first($allDepartments);
+$deptParam = trim($_GET['dept'] ?? $defaultDeptKey);
 $activeDept = findCiventralDepartment($deptParam) ?: reset($allDepartments);
 $activeDeptKey = $activeDept['key'];
 

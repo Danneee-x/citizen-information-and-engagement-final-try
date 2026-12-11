@@ -140,8 +140,6 @@ include '../../includes/sidebar.php';
             </div>
             <div>
                 <div class="flex items-center space-x-2 text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
-                    <span>Main Controls</span>
-                    <i class="fa-solid fa-chevron-right text-[8px] opacity-60"></i>
                     <span>Department Routing</span>
                     <i class="fa-solid fa-chevron-right text-[8px] opacity-60"></i>
                     <span class="text-brand-dark"><?php echo htmlspecialchars($activeDept['code']); ?></span>

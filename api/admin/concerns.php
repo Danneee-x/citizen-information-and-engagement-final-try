@@ -124,6 +124,7 @@ function getDbConnection() {
 }
 
 require_once __DIR__ . '/../../includes/concern_clustering.php';
+require_once __DIR__ . '/../../includes/departments_config.php';
 
 // 4. Handle GET: Query Concerns & Aggregated Stats
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
@@ -150,6 +151,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         if (!empty($_GET['barangay'])) {
             $where[] = "`barangay` LIKE :barangay";
             $params[':barangay'] = '%' . $_GET['barangay'] . '%';
+        }
+        if (!empty($_GET['department'])) {
+            $deptRaw = trim($_GET['department']);
+            $matchedDept = findCiventralDepartment($deptRaw);
+            if ($matchedDept) {
+                $where[] = buildDepartmentWhereClause($matchedDept, $params);
+            } else {
+                $where[] = "`assigned_department` LIKE :dept_raw";
+                $params[':dept_raw'] = '%' . $deptRaw . '%';
+            }
         }
         if (!empty($_GET['search'])) {
             $s = '%' . trim($_GET['search']) . '%';

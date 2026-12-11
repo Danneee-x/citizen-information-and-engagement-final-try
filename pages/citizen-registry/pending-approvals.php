@@ -83,9 +83,12 @@ try {
         }
     }
 
-    // Ensure ENUM includes Returned_For_Correction and Superseded
+    // Only alter ENUM if 'Superseded' is missing
     try {
-        $pdo->exec("ALTER TABLE `citizen_verifications` MODIFY COLUMN `verification_status` ENUM('Pending','Under_Review','Returned_For_Correction','Approved','Rejected','Superseded') NOT NULL DEFAULT 'Pending'");
+        $enumCol = $pdo->query("SHOW COLUMNS FROM `citizen_verifications` LIKE 'verification_status'")->fetch(PDO::FETCH_ASSOC);
+        if ($enumCol && stripos((string)($enumCol['Type'] ?? ''), 'Superseded') === false) {
+            $pdo->exec("ALTER TABLE `citizen_verifications` MODIFY COLUMN `verification_status` ENUM('Pending','Under_Review','Returned_For_Correction','Approved','Rejected','Superseded') NOT NULL DEFAULT 'Pending'");
+        }
     } catch (Exception $e) {}
 
     // Auto-resolve: If a citizen now has an Approved verification, automatically supersede any older Rejected or Returned_For_Correction records
@@ -101,28 +104,30 @@ try {
               AND v_old.verification_status IN ('Rejected', 'Returned_For_Correction')");
     } catch (Exception $e) {}
 
-    // Fetch counts
+    // Fetch counts (excluding archived records)
     // Note: Rejected applications are superseded and excluded from Total Rejected if the citizen now has an Approved application
     $statsStmt = $pdo->query("SELECT 
         COUNT(CASE WHEN verification_status != 'Superseded' AND COALESCE(is_archived, 0) = 0 THEN 1 ELSE NULL END) as total_all,
-        SUM(CASE WHEN verification_status IN ('Pending', 'Under_Review') THEN 1 ELSE 0 END) as pending,
-        SUM(CASE WHEN verification_status = 'Under_Review' THEN 1 ELSE 0 END) as under_review,
+        SUM(CASE WHEN verification_status IN ('Pending', 'Under_Review') AND COALESCE(is_archived, 0) = 0 THEN 1 ELSE 0 END) as pending,
+        SUM(CASE WHEN verification_status = 'Under_Review' AND COALESCE(is_archived, 0) = 0 THEN 1 ELSE 0 END) as under_review,
         SUM(CASE WHEN verification_status = 'Returned_For_Correction' AND COALESCE(is_archived, 0) = 0 THEN 1 ELSE 0 END) as returned,
-        SUM(CASE WHEN verification_status = 'Approved' THEN 1 ELSE 0 END) as approved,
+        SUM(CASE WHEN verification_status = 'Approved' AND COALESCE(is_archived, 0) = 0 THEN 1 ELSE 0 END) as approved,
         SUM(CASE WHEN verification_status = 'Rejected' AND COALESCE(is_archived, 0) = 0 
             AND NOT EXISTS (
                 SELECT 1 FROM citizen_verifications v_app 
                 WHERE v_app.verification_status = 'Approved' 
+                AND COALESCE(v_app.is_archived, 0) = 0
                 AND ((v_app.citizen_user_id = citizen_verifications.citizen_user_id AND citizen_verifications.citizen_user_id > 0)
                      OR (LOWER(TRIM(CONCAT(v_app.first_name, ' ', v_app.last_name))) = LOWER(TRIM(CONCAT(citizen_verifications.first_name, ' ', citizen_verifications.last_name))) AND v_app.barangay = citizen_verifications.barangay))
             ) THEN 1 ELSE 0 END) as rejected,
-        SUM(CASE WHEN reviewed_by IS NOT NULL AND reviewed_by != '' AND reviewed_by != 'Unassigned' AND verification_status IN ('Pending', 'Under_Review') THEN 1 ELSE 0 END) as assigned_to_me,
-        SUM(CASE WHEN verification_status = 'Approved' AND DATE(reviewed_at) = CURDATE() THEN 1 ELSE 0 END) as today_approved,
+        SUM(CASE WHEN reviewed_by IS NOT NULL AND reviewed_by != '' AND reviewed_by != 'Unassigned' AND verification_status IN ('Pending', 'Under_Review') AND COALESCE(is_archived, 0) = 0 THEN 1 ELSE 0 END) as assigned_to_me,
+        SUM(CASE WHEN verification_status = 'Approved' AND COALESCE(is_archived, 0) = 0 AND DATE(reviewed_at) = CURDATE() THEN 1 ELSE 0 END) as today_approved,
         SUM(CASE WHEN verification_status = 'Rejected' AND COALESCE(is_archived, 0) = 0 
             AND DATE(reviewed_at) = CURDATE()
             AND NOT EXISTS (
                 SELECT 1 FROM citizen_verifications v_app 
                 WHERE v_app.verification_status = 'Approved' 
+                AND COALESCE(v_app.is_archived, 0) = 0
                 AND ((v_app.citizen_user_id = citizen_verifications.citizen_user_id AND citizen_verifications.citizen_user_id > 0)
                      OR (LOWER(TRIM(CONCAT(v_app.first_name, ' ', v_app.last_name))) = LOWER(TRIM(CONCAT(citizen_verifications.first_name, ' ', citizen_verifications.last_name))) AND v_app.barangay = citizen_verifications.barangay))
             ) THEN 1 ELSE 0 END) as today_rejected,
@@ -157,7 +162,7 @@ try {
     if ($currentTab === 'returned') {
         $stmt = $pdo->query("SELECT * FROM citizen_verifications WHERE verification_status = 'Returned_For_Correction' AND COALESCE(is_archived, 0) = 0 ORDER BY updated_at DESC LIMIT 100");
     } elseif ($currentTab === 'approved') {
-        $stmt = $pdo->query("SELECT * FROM citizen_verifications WHERE verification_status = 'Approved' ORDER BY reviewed_at DESC LIMIT 100");
+        $stmt = $pdo->query("SELECT * FROM citizen_verifications WHERE verification_status = 'Approved' AND COALESCE(is_archived, 0) = 0 ORDER BY reviewed_at DESC LIMIT 100");
     } elseif ($currentTab === 'rejected') {
         // Exclude applications where the citizen has already been accepted/approved in another registration
         $stmt = $pdo->query("SELECT v.* FROM citizen_verifications v 
@@ -166,16 +171,17 @@ try {
               AND NOT EXISTS (
                   SELECT 1 FROM citizen_verifications v_app 
                   WHERE v_app.verification_status = 'Approved' 
+                  AND COALESCE(v_app.is_archived, 0) = 0
                   AND ((v_app.citizen_user_id = v.citizen_user_id AND v.citizen_user_id > 0)
                        OR (LOWER(TRIM(CONCAT(v_app.first_name, ' ', v_app.last_name))) = LOWER(TRIM(CONCAT(v.first_name, ' ', v.last_name))) AND v_app.barangay = v.barangay))
               )
             ORDER BY v.reviewed_at DESC LIMIT 100");
     } elseif ($currentTab === 'all') {
-        $stmt = $pdo->query("SELECT * FROM citizen_verifications WHERE verification_status != 'Superseded' ORDER BY submitted_at DESC LIMIT 100");
+        $stmt = $pdo->query("SELECT * FROM citizen_verifications WHERE verification_status != 'Superseded' AND COALESCE(is_archived, 0) = 0 ORDER BY submitted_at DESC LIMIT 100");
     } else {
         // Default: Pending review queue
         $currentTab = 'pending';
-        $stmt = $pdo->query("SELECT * FROM citizen_verifications WHERE verification_status IN ('Pending', 'Under_Review') ORDER BY submitted_at DESC LIMIT 100");
+        $stmt = $pdo->query("SELECT * FROM citizen_verifications WHERE verification_status IN ('Pending', 'Under_Review') AND COALESCE(is_archived, 0) = 0 ORDER BY submitted_at DESC LIMIT 100");
     }
 
     $dbRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -1033,12 +1039,12 @@ function showToast(type, html) {
         toast.id = 'toast';
         document.body.appendChild(toast);
     }
-    toast.className = `fixed bottom-5 right-5 z-[9999] px-4 py-3 rounded-xl shadow-lg text-xs font-bold transition-all transform flex items-center gap-2 ${
+    toast.className = `fixed bottom-5 right-5 z-[10050] px-4 py-3 rounded-xl shadow-lg text-xs font-bold transition-all transform flex items-center gap-2 ${
         type === 'success' ? 'bg-emerald-600 text-white shadow-emerald-500/20' : 
         type === 'error' ? 'bg-rose-600 text-white shadow-rose-500/20' : 
         'bg-slate-900 text-white'
     }`;
-    toast.innerHTML = html;
+    toast.textContent = html;
     toast.classList.remove('translate-y-10', 'opacity-0');
     setTimeout(() => {
         toast.classList.add('translate-y-10', 'opacity-0');
@@ -1467,16 +1473,52 @@ function handleApproveApplication() {
     openApproveConfirmModal();
 }
 
+async function callReviewApi(payload) {
+    const res = await fetch('../../api/admin/review-citizen.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify(payload)
+    });
+    const rawText = await res.text();
+    let result = null;
+    try {
+        result = rawText ? JSON.parse(rawText) : null;
+    } catch (parseErr) {
+        const cleanSnippet = rawText.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+        throw new Error(cleanSnippet ? `Unexpected server response (${res.status}): ${cleanSnippet}` : `Invalid response from review API (${res.status}).`);
+    }
+    if (!res.ok || !result || result.status !== 'success') {
+        throw new Error((result && result.message) || `Review API failed with status ${res.status}.`);
+    }
+    return result;
+}
+
+function resetApproveButtons(modalBtn, modalBtnText, drawerBtn) {
+    if (modalBtn) {
+        modalBtn.disabled = false;
+        if (modalBtnText) modalBtnText.textContent = 'Confirm Approval';
+        const icon = modalBtn.querySelector('i');
+        if (icon) icon.className = 'fa-solid fa-check text-[11px]';
+    }
+    if (drawerBtn) {
+        drawerBtn.disabled = false;
+        drawerBtn.innerHTML = '<i class="fa-solid fa-check"></i> <span>Approve</span>';
+    }
+}
+
 async function executeApproveApplication() {
     if (!activeApp) return;
 
+    const targetApp = activeApp;
+    const applicantName = targetApp.applicant || 'Applicant';
     const modalBtn = document.getElementById('approveModalConfirmBtn');
     const modalBtnText = document.getElementById('approveModalConfirmBtnText');
     const drawerBtn = document.getElementById('btnApproveApp');
 
     if (modalBtn) {
         modalBtn.disabled = true;
-        modalBtnText.textContent = 'Approving...';
+        if (modalBtnText) modalBtnText.textContent = 'Approving...';
         const icon = modalBtn.querySelector('i');
         if (icon) icon.className = 'fa-solid fa-spinner fa-spin text-[11px]';
     }
@@ -1486,58 +1528,37 @@ async function executeApproveApplication() {
     }
 
     try {
-        const res = await fetch('../../api/admin/review-citizen.php', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                verification_id: activeApp.raw_id,
-                citizen_user_id: activeApp.citizen_user_id,
-                action: 'approve',
-                reviewed_by: 'Admin'
-            })
+        const result = await callReviewApi({
+            verification_id: targetApp.raw_id,
+            citizen_user_id: targetApp.citizen_user_id,
+            action: 'approve',
+            reviewed_by: 'Admin'
         });
-        const result = await res.json();
-        if (result.status === 'success') {
-            activeApp.citizen_id_number = result.citizen_id_number;
-            activeApp.qr_code_token = result.qr_code_token;
-            activeApp.qr_code_image_url = result.qr_code_image_url;
-            activeApp.status = 'Approved';
 
-            // Immediately close confirmation modal and drawer
-            closeApproveConfirmModal();
-            closePendingDrawer();
+        targetApp.citizen_id_number = result.citizen_id_number;
+        targetApp.qr_code_token = result.qr_code_token;
+        targetApp.qr_code_image_url = result.qr_code_image_url;
+        targetApp.status = 'Approved';
 
-            showToast('success', `Citizenship verification for ${activeApp.applicant} successfully approved!`);
+        // Close modal and drawer cleanly (note: closePendingDrawer resets activeApp = null)
+        closeApproveConfirmModal();
+        closePendingDrawer();
 
-            // Reload queue so approved applicant moves to Approved tab
-            setTimeout(() => {
-                window.location.reload();
-            }, 600);
-        } else {
-            showToast('error', 'Error: ' + (result.message || 'Failed to approve application.'));
-            if (modalBtn) {
-                modalBtn.disabled = false;
-                modalBtnText.textContent = 'Confirm Approval';
-                const icon = modalBtn.querySelector('i');
-                if (icon) icon.className = 'fa-solid fa-check text-[11px]';
-            }
-            if (drawerBtn) {
-                drawerBtn.disabled = false;
-                drawerBtn.innerHTML = '<i class="fa-solid fa-check"></i> <span>Approve</span>';
-            }
+        const rowEl = document.getElementById('row-' + targetApp.raw_id);
+        if (rowEl && rowEl.parentNode) {
+            rowEl.remove();
         }
-    } catch (e) {
-        showToast('error', 'Network error connecting to API');
-        if (modalBtn) {
-            modalBtn.disabled = false;
-            modalBtnText.textContent = 'Confirm Approval';
-            const icon = modalBtn.querySelector('i');
-            if (icon) icon.className = 'fa-solid fa-check text-[11px]';
-        }
-        if (drawerBtn) {
-            drawerBtn.disabled = false;
-            drawerBtn.innerHTML = '<i class="fa-solid fa-check"></i> <span>Approve</span>';
-        }
+
+        showToast('success', `Citizenship verification for ${applicantName} successfully approved!`);
+
+        // Reload queue so counts and tabs stay in sync
+        setTimeout(() => {
+            window.location.reload();
+        }, 600);
+    } catch (err) {
+        console.error('Approval error:', err);
+        showToast('error', err && err.message ? err.message : 'Failed to approve application.');
+        resetApproveButtons(modalBtn, modalBtnText, drawerBtn);
     }
 }
 
@@ -1573,7 +1594,11 @@ function openDecisionModal(mode) {
         notesLabel.innerHTML = 'Required Corrections / Instructions <span class="text-red-500">*</span>';
         textarea.placeholder = 'Explain specifically which documents or fields need correction...';
         confirmBtn.className = 'px-4 py-2 text-xs font-bold text-white bg-orange-600 hover:bg-orange-700 rounded-xl shadow-xs transition cursor-pointer flex items-center gap-1.5';
-        confirmText.textContent = 'Send Return Request';
+        if (confirmText) {
+            confirmText.textContent = 'Send Return Request';
+        } else {
+            confirmBtn.innerHTML = '<i class="fa-solid fa-paper-plane text-[10px]"></i><span id="modalConfirmText">Send Return Request</span>';
+        }
     } else {
         iconBox.className = 'w-10 h-10 rounded-xl flex items-center justify-center text-lg bg-red-100 text-red-600';
         icon.className = 'fa-solid fa-xmark';
@@ -1583,7 +1608,11 @@ function openDecisionModal(mode) {
         notesLabel.innerHTML = 'Official Rejection Reason <span class="text-red-500">*</span>';
         textarea.placeholder = 'Provide the official administrative reason for rejecting this application...';
         confirmBtn.className = 'px-4 py-2 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-xl shadow-xs transition cursor-pointer flex items-center gap-1.5';
-        confirmText.textContent = 'Confirm Rejection';
+        if (confirmText) {
+            confirmText.textContent = 'Confirm Rejection';
+        } else {
+            confirmBtn.innerHTML = '<i class="fa-solid fa-paper-plane text-[10px]"></i><span id="modalConfirmText">Confirm Rejection</span>';
+        }
     }
 
     const dModal = document.getElementById('decisionModal');
@@ -1614,6 +1643,8 @@ function appendModalTag(text) {
 
 async function submitDecisionModal() {
     if (!activeApp) return;
+    const targetApp = activeApp;
+    const applicantName = targetApp.applicant || 'Applicant';
     const textarea = document.getElementById('modalNotesTextarea');
     const notes = textarea.value.trim();
 
@@ -1624,12 +1655,13 @@ async function submitDecisionModal() {
     }
 
     const confirmBtn = document.getElementById('modalConfirmBtn');
+    const origBtnHtml = confirmBtn.innerHTML;
     confirmBtn.disabled = true;
     confirmBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Processing...';
 
     const payload = {
-        verification_id: activeApp.raw_id,
-        citizen_user_id: activeApp.citizen_user_id,
+        verification_id: targetApp.raw_id,
+        citizen_user_id: targetApp.citizen_user_id,
         action: currentModalMode, // 'return' or 'reject'
         admin_action_notes: notes,
         rejection_reason: notes,
@@ -1637,26 +1669,27 @@ async function submitDecisionModal() {
     };
 
     try {
-        const res = await fetch('../../api/admin/review-citizen.php', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-        });
-        const result = await res.json();
-        if (result.status === 'success') {
-            alert(currentModalMode === 'return' 
-                ? `Application for ${activeApp.applicant} has been RETURNED for correction. The citizen will see your notes on their mobile dashboard.`
-                : `Application for ${activeApp.applicant} has been REJECTED.`);
-            location.reload();
-        } else {
-            alert('Error: ' + (result.message || 'Operation failed.'));
-            confirmBtn.disabled = false;
-            confirmBtn.innerHTML = '<i class="fa-solid fa-paper-plane text-[10px]"></i> Confirm';
+        await callReviewApi(payload);
+        closeDecisionModal();
+        closePendingDrawer();
+
+        const rowEl = document.getElementById('row-' + targetApp.raw_id);
+        if (rowEl && rowEl.parentNode) {
+            rowEl.remove();
         }
-    } catch (e) {
-        alert('Network error connecting to review API.');
+
+        showToast('success', currentModalMode === 'return'
+            ? `Application for ${applicantName} returned for correction.`
+            : `Application for ${applicantName} has been rejected.`);
+
+        setTimeout(() => {
+            window.location.reload();
+        }, 600);
+    } catch (err) {
+        console.error('Review decision error:', err);
         confirmBtn.disabled = false;
-        confirmBtn.innerHTML = '<i class="fa-solid fa-paper-plane text-[10px]"></i> Confirm';
+        confirmBtn.innerHTML = origBtnHtml;
+        showToast('error', err && err.message ? err.message : 'Failed to process review decision.');
     }
 }
 

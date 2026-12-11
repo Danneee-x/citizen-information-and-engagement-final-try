@@ -4,6 +4,9 @@
  * Approves, Returns for Correction, or Rejects a Citizen Verification submission.
  */
 
+ini_set('display_errors', '0');
+error_reporting(E_ALL);
+
 require_once __DIR__ . '/../../config/cors.php';
 require_once __DIR__ . '/../../config/database.php';
 
@@ -47,9 +50,12 @@ if (in_array($action, ['approve', 'approved'])) {
 $pdo = getDbConnection();
 
 try {
-    // Ensure ENUM includes Returned_For_Correction and Superseded
+    // Only alter ENUM if 'Superseded' is missing (avoids metadata locks on every request)
     try {
-        $pdo->exec("ALTER TABLE `citizen_verifications` MODIFY COLUMN `verification_status` ENUM('Pending','Under_Review','Returned_For_Correction','Approved','Rejected','Superseded') NOT NULL DEFAULT 'Pending'");
+        $enumCol = $pdo->query("SHOW COLUMNS FROM `citizen_verifications` LIKE 'verification_status'")->fetch(PDO::FETCH_ASSOC);
+        if ($enumCol && stripos((string)($enumCol['Type'] ?? ''), 'Superseded') === false) {
+            $pdo->exec("ALTER TABLE `citizen_verifications` MODIFY COLUMN `verification_status` ENUM('Pending','Under_Review','Returned_For_Correction','Approved','Rejected','Superseded') NOT NULL DEFAULT 'Pending'");
+        }
     } catch (Exception $e) {}
 
     // 1. Fetch verification entry
@@ -121,6 +127,11 @@ try {
 
         $updStmt = $pdo->prepare("UPDATE citizen_verifications SET 
             verification_status = 'Approved',
+            is_archived = 0,
+            citizen_status = CASE 
+                WHEN COALESCE(citizen_status, '') IN ('', 'Archived', 'Pending Validation') THEN 'Active'
+                ELSE citizen_status
+            END,
             citizen_id_number = :citizen_id_number,
             qr_code_token = :qr_code_token,
             qr_code_image_url = :qr_code_image_url,
@@ -217,6 +228,19 @@ try {
             ':reviewed_by'  => $reviewedBy,
             ':id'           => $verificationId
         ]);
+    }
+
+    // Keep citizen_users.registry_completed synced for Return / Reject as well
+    if ($newStatus !== 'Approved' && $citizenUserId > 0) {
+        try {
+            $chkApproved = $pdo->prepare("SELECT COUNT(*) FROM citizen_verifications WHERE citizen_user_id = ? AND verification_status = 'Approved' AND COALESCE(is_archived, 0) = 0 AND COALESCE(citizen_status, '') != 'Archived'");
+            $chkApproved->execute([$citizenUserId]);
+            $hasActiveApproved = ((int)$chkApproved->fetchColumn() > 0) ? 1 : 0;
+            $syncUserStmt = $pdo->prepare("UPDATE citizen_users SET registry_completed = ?, updated_at = NOW() WHERE citizen_user_id = ?");
+            $syncUserStmt->execute([$hasActiveApproved, $citizenUserId]);
+        } catch (Exception $syncEx) {
+            // Best-effort sync
+        }
     }
 
     http_response_code(200);

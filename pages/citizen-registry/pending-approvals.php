@@ -296,10 +296,6 @@ include '../../includes/sidebar.php';
     </div>
     <div class="flex flex-col sm:flex-row sm:items-center justify-end gap-4 mb-6">
         <div class="flex items-center gap-2 flex-wrap">
-            <button type="button" id="refreshQueueBtn" onclick="refreshQueue()" class="px-3.5 py-2 text-xs font-bold text-[#0f53d1] bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition cursor-pointer flex items-center gap-2 shadow-xs" title="Refresh verification queue data without reloading page">
-                <i id="refreshQueueIcon" class="fa-solid fa-rotate text-[11px]"></i>
-                <span>Refresh Queue</span>
-            </button>
             <button onclick="exportPendingListCSV()" class="px-3.5 py-2 text-xs font-bold text-[#0f53d1] bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition cursor-pointer flex items-center gap-2 shadow-xs">
                 <i class="fa-solid fa-upload text-[11px]"></i>
                 <span>Export List</span>
@@ -504,9 +500,13 @@ include '../../includes/sidebar.php';
             <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 border-b border-slate-100 gap-3">
                 <span id="applicationsFoundText" class="text-xs font-bold text-slate-800"><?php echo count($applications); ?> applications in <?php echo ucfirst($currentTab); ?></span>
 
-                <div class="flex items-center gap-3">
+                <div class="flex items-center gap-2.5 flex-wrap">
                     <span class="text-xs text-slate-400 font-medium">Viewing queue for:</span>
-                    <span class="text-xs font-bold text-[#0f53d1] uppercase mr-1"><?php echo htmlspecialchars($currentTab); ?></span>
+                    <span class="text-xs font-bold text-[#0f53d1] uppercase"><?php echo htmlspecialchars($currentTab); ?></span>
+                    <button type="button" id="refreshQueueBtn" onclick="refreshQueue()" class="ml-1 px-3 py-1.5 text-xs font-bold text-[#0f53d1] bg-blue-50/70 hover:bg-blue-100/80 border border-blue-200/80 rounded-lg transition cursor-pointer flex items-center gap-1.5" title="Refresh queue table & stats without reloading page">
+                        <i id="refreshQueueIcon" class="fa-solid fa-rotate text-[11px]"></i>
+                        <span>Refresh</span>
+                    </button>
                 </div>
             </div>
 
@@ -1409,7 +1409,7 @@ function refreshQueue() {
         window.softRefreshSection({
             buttonId: 'refreshQueueBtn',
             iconId: 'refreshQueueIcon',
-            targetIds: ['pendingKpiSection', 'pendingQueueTabs', 'pendingTableBody'],
+            targetIds: ['pendingKpiSection', 'pendingQueueTabs', 'applicationsFoundText', 'pendingTableBody', 'pendingPaginationInfo'],
             label: 'Verification queue',
             onAfterSwap: function () {
                 const jsonEl = document.getElementById('pendingAppsJson');

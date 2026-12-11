@@ -265,11 +265,6 @@ foreach ($dbConcerns as $row) {
         </div>
 
         <div class="flex items-center gap-2.5 flex-wrap">
-            <button type="button" id="refreshQueueBtn" onclick="refreshQueue()" class="px-3.5 py-2.5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer" title="Refresh table data from MySQL without reloading page">
-                <i id="refreshIcon" class="fa-solid fa-arrows-rotate text-slate-400"></i>
-                <span>Refresh Queue</span>
-            </button>
-
             <button onclick="exportConcernsReport()" class="px-3.5 py-2.5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer">
                 <i class="fa-solid fa-download text-slate-400"></i>
                 <span>Export Tickets</span>
@@ -404,12 +399,18 @@ foreach ($dbConcerns as $row) {
 
             <!-- Table Card -->
             <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <div class="p-4 border-b border-slate-100 flex items-center justify-between">
+                <div class="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div class="flex items-center gap-2">
                         <h3 class="text-xs font-black text-slate-900 uppercase tracking-wider">Incoming Grievance Tickets</h3>
-                        <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-100 text-[#0f53d1]"><?php echo count($concerns); ?> total</span>
+                        <span id="concernsTotalBadge" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-100 text-[#0f53d1]"><?php echo count($concerns); ?> total</span>
                     </div>
-                    <span class="text-xs text-slate-400 font-medium">Click row to open details modal</span>
+                    <div class="flex items-center gap-3">
+                        <span class="text-xs text-slate-400 font-medium hidden sm:inline">Click row to open details modal</span>
+                        <button type="button" id="refreshQueueBtn" onclick="refreshQueue()" class="px-3 py-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold text-xs rounded-lg transition flex items-center gap-1.5 cursor-pointer" title="Refresh tickets without reloading page">
+                            <i id="refreshIcon" class="fa-solid fa-arrows-rotate text-[#0f53d1] text-[11px]"></i>
+                            <span>Refresh</span>
+                        </button>
+                    </div>
                 </div>
 
                 <div class="overflow-x-auto custom-scrollbar">
@@ -765,7 +766,7 @@ function refreshQueue() {
         window.softRefreshSection({
             buttonId: 'refreshQueueBtn',
             iconId: 'refreshIcon',
-            targetIds: ['concernsKpiSection', 'concernsTableBody'],
+            targetIds: ['concernsKpiSection', 'concernsTotalBadge', 'concernsTableBody'],
             label: 'Incoming concerns',
             onAfterSwap: function () {
                 const jsonEl = document.getElementById('concernsDataJson');

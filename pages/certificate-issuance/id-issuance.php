@@ -442,10 +442,6 @@ include '../../includes/sidebar.php';
         </div>
 
         <div class="flex items-center gap-2.5 flex-wrap">
-            <button type="button" id="refreshQueueBtn" onclick="refreshQueue()" class="px-3.5 py-2.5 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 hover:bg-slate-50 font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer" title="Refresh ID applications without reloading page">
-                <i id="refreshQueueIcon" class="fa-solid fa-rotate text-indigo-600 text-xs"></i>
-                <span>Refresh Queue</span>
-            </button>
             <button onclick="openWalkinModal()" class="px-4 py-2.5 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 hover:bg-slate-50 font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer">
                 <i class="fa-solid fa-user-plus text-indigo-600 text-xs"></i>
                 <span>Manual Walk-in Entry</span>
@@ -635,7 +631,13 @@ include '../../includes/sidebar.php';
                 <span class="text-xs font-black text-slate-800 uppercase tracking-wider">ID Applications Registry</span>
                 <span id="idRecordsBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200/80"><?php echo count($applications); ?> Records</span>
             </div>
-            <span class="text-[11px] text-slate-400 font-medium">Click any citizen row to open full application details & management actions</span>
+            <div class="flex items-center gap-3 flex-wrap">
+                <span class="text-[11px] text-slate-400 font-medium hidden sm:inline">Click any citizen row to open details & actions</span>
+                <button type="button" id="refreshQueueBtn" onclick="refreshQueue()" class="px-3 py-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold text-xs rounded-lg transition flex items-center gap-1.5 cursor-pointer" title="Refresh ID applications without reloading page">
+                    <i id="refreshQueueIcon" class="fa-solid fa-rotate text-indigo-600 text-[11px]"></i>
+                    <span>Refresh</span>
+                </button>
+            </div>
         </div>
 
         <div class="overflow-x-auto custom-scrollbar">

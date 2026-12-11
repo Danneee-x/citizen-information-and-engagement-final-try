@@ -185,10 +185,6 @@ include '../../includes/sidebar.php';
         </div>
 
         <div class="flex items-center gap-2.5 flex-wrap">
-            <button type="button" id="refreshResultsBtn" onclick="refreshLiveResults()" class="px-3.5 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer" title="Refresh survey analytics without reloading page">
-                <i id="refreshResultsIcon" class="fa-solid fa-rotate text-[#0f53d1]"></i>
-                <span>Refresh Results</span>
-            </button>
             <a href="manage-surveys.php" class="px-4 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer">
                 <i class="fa-solid fa-list-check text-slate-400"></i>
                 <span>Manage Surveys</span>
@@ -235,7 +231,11 @@ include '../../includes/sidebar.php';
             <h3 class="text-base font-black text-slate-900"><?php echo htmlspecialchars($selectedSurvey['title']); ?></h3>
             <p class="text-xs text-slate-500 font-medium">Survey code: <span class="font-bold text-slate-700"><?php echo htmlspecialchars($selectedSurvey['survey_code']); ?></span>. No citizen responses have been submitted yet. Responses from the Civentral citizen mobile app will appear here in real time.</p>
         </div>
-        <div class="pt-2 flex items-center justify-center gap-3">
+        <div class="pt-2 flex items-center justify-center gap-2.5">
+            <button type="button" id="refreshResultsBtn" onclick="refreshLiveResults()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition inline-flex items-center gap-1.5 cursor-pointer" title="Check for new responses">
+                <i id="refreshResultsIcon" class="fa-solid fa-rotate text-[#0f53d1] text-[11px]"></i>
+                <span>Refresh Results</span>
+            </button>
             <a href="manage-surveys.php" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition">
                 <span>Back to Surveys</span>
             </a>
@@ -262,6 +262,10 @@ include '../../includes/sidebar.php';
                     <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
                     <span>Live Tracking</span>
                 </span>
+                <button type="button" id="refreshResultsBtn" onclick="refreshLiveResults()" class="px-3 py-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold text-xs rounded-lg transition flex items-center gap-1.5 cursor-pointer" title="Refresh survey analytics without reloading page">
+                    <i id="refreshResultsIcon" class="fa-solid fa-rotate text-[#0f53d1] text-[11px]"></i>
+                    <span>Refresh</span>
+                </button>
             </div>
         </div>
 

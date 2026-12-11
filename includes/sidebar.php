@@ -394,17 +394,30 @@
           if ($canAccessDeptRouting):
             require_once __DIR__ . '/departments_config.php';
             $sidebarRoutingDepts = getCiventralDepartments();
+            $isDeptRoutingActive = in_array($currentPage, $departmentRoutingPages);
           ?>
           <span class="sidebar-text text-[9px] font-bold tracking-widest text-slate-400 uppercase block px-3 mt-4 mb-2">Department Routing</span>
 
-          <?php foreach ($sidebarRoutingDepts as $rDept):
-            $isDeptItemActive = ($currentPage == 'department-inbox.php' && ($activeRoutingDept === $rDept['key'] || ($activeRoutingDept === '' && $rDept['key'] === 'pafm')));
-          ?>
-          <a href="<?php echo $basePath ?? '../'; ?>pages/department-routing/department-inbox.php?dept=<?php echo urlencode($rDept['key']); ?>" class="flex items-center space-x-3 px-3 py-2.5 rounded-xl text-xs tracking-wide transition cursor-pointer <?php echo $isDeptItemActive ? 'bg-white text-brand-dark border border-brand-border font-bold shadow-xs' : 'hover:bg-white dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-brand-dark dark:hover:text-[#86B6F6] border border-transparent font-semibold'; ?>">
-            <i class="<?php echo $rDept['icon']; ?> text-sm <?php echo $isDeptItemActive ? 'text-brand-medium' : 'text-slate-400'; ?>"></i>
-            <span class="sidebar-text truncate"><?php echo htmlspecialchars($rDept['short']); ?></span>
-          </a>
-          <?php endforeach; ?>
+          <div class="space-y-1">
+            <button onclick="toggleDropdown('deptRoutingDropdown', 'deptRoutingChevron')" class="dropdown-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs tracking-wide transition group cursor-pointer <?php echo $isDeptRoutingActive ? 'bg-white text-brand-dark border border-brand-border font-bold shadow-xs' : 'hover:bg-white dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-brand-dark dark:hover:text-[#86B6F6] border border-transparent font-semibold'; ?>">
+                <div class="flex items-center space-x-3">
+                    <i class="fa-solid fa-route text-sm <?php echo $isDeptRoutingActive ? 'text-brand-medium' : 'text-slate-400'; ?> group-hover:text-brand-medium transition"></i>
+                    <span class="sidebar-text truncate">Department Queues</span>
+                </div>
+                <div class="dropdown-right">
+                    <i id="deptRoutingChevron"
+                       class="fa-solid fa-chevron-down text-[10px] opacity-60 dropdown-chevron transition-transform duration-200 <?php echo $isDeptRoutingActive ? 'rotate-180' : ''; ?>"></i>
+                </div>
+            </button>
+
+            <div id="deptRoutingDropdown" class="<?php echo $isDeptRoutingActive ? '' : 'hidden'; ?> pl-8 pr-2 space-y-0.5 font-medium sidebar-text">
+              <?php foreach ($sidebarRoutingDepts as $rDept):
+                $isDeptItemActive = ($currentPage == 'department-inbox.php' && ($activeRoutingDept === $rDept['key'] || ($activeRoutingDept === '' && $rDept['key'] === 'pafm')));
+              ?>
+              <a href="<?php echo $basePath ?? '../'; ?>pages/department-routing/department-inbox.php?dept=<?php echo urlencode($rDept['key']); ?>" class="flex items-center space-x-2 px-3 py-2 text-[11px] rounded-md transition <?php echo $isDeptItemActive ? 'text-brand-medium font-black bg-white border border-brand-border/40 shadow-xs' : 'text-slate-500 hover:text-brand-dark'; ?>"><i class="<?php echo $rDept['icon']; ?> text-[10px] <?php echo $isDeptItemActive ? 'text-brand-medium' : 'opacity-50'; ?>"></i> <span class="truncate"><?php echo htmlspecialchars($rDept['short']); ?></span></a>
+              <?php endforeach; ?>
+            </div>
+          </div>
           <?php endif; ?>
 
         </nav>

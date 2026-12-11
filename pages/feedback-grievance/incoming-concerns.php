@@ -265,7 +265,7 @@ foreach ($dbConcerns as $row) {
         </div>
 
         <div class="flex items-center gap-2.5 flex-wrap">
-            <button onclick="refreshQueue()" class="px-3.5 py-2.5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer" title="Refresh table data from MySQL">
+            <button type="button" id="refreshQueueBtn" onclick="refreshQueue()" class="px-3.5 py-2.5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer" title="Refresh table data from MySQL without reloading page">
                 <i id="refreshIcon" class="fa-solid fa-arrows-rotate text-slate-400"></i>
                 <span>Refresh Queue</span>
             </button>
@@ -278,6 +278,7 @@ foreach ($dbConcerns as $row) {
     </div>
 
     <!-- KPI Summary Cards Row (4 Live Cards) -->
+    <div id="concernsKpiSection">
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         
         <!-- Card 1: Total Concerns -->
@@ -348,6 +349,8 @@ foreach ($dbConcerns as $row) {
             </div>
         </div>
 
+    </div>
+    <script type="application/json" id="concernsDataJson"><?php echo json_encode(array_column($concerns, null, 'id')); ?></script>
     </div>
 
     <!-- Main Full-Width Table Layout -->
@@ -754,12 +757,30 @@ foreach ($dbConcerns as $row) {
     </div>
 </div>
 <script>
-const concernsData = <?php echo json_encode(array_column($concerns, null, 'id')); ?>;
+let concernsData = <?php echo json_encode(array_column($concerns, null, 'id')); ?>;
 let activeConcernId = null;
 
 function refreshQueue() {
-    const icon = document.getElementById('refreshIcon');
-    if (icon) icon.classList.add('fa-spin');
+    if (typeof window.softRefreshSection === 'function') {
+        window.softRefreshSection({
+            buttonId: 'refreshQueueBtn',
+            iconId: 'refreshIcon',
+            targetIds: ['concernsKpiSection', 'concernsTableBody'],
+            label: 'Incoming concerns',
+            onAfterSwap: function () {
+                const jsonEl = document.getElementById('concernsDataJson');
+                if (jsonEl) {
+                    try {
+                        concernsData = JSON.parse(jsonEl.textContent || '{}');
+                    } catch (e) {}
+                }
+                if (typeof filterConcernsTable === 'function') {
+                    filterConcernsTable();
+                }
+            }
+        });
+        return;
+    }
     window.location.reload();
 }
 

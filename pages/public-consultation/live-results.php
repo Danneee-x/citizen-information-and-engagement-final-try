@@ -185,13 +185,17 @@ include '../../includes/sidebar.php';
         </div>
 
         <div class="flex items-center gap-2.5 flex-wrap">
+            <button type="button" id="refreshResultsBtn" onclick="refreshLiveResults()" class="px-3.5 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer" title="Refresh survey analytics without reloading page">
+                <i id="refreshResultsIcon" class="fa-solid fa-rotate text-[#0f53d1]"></i>
+                <span>Refresh Results</span>
+            </button>
             <a href="manage-surveys.php" class="px-4 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer">
                 <i class="fa-solid fa-list-check text-slate-400"></i>
                 <span>Manage Surveys</span>
             </a>
 
             <?php if (!empty($allSurveys)): ?>
-            <select onchange="window.location.href='live-results.php?survey_id=' + this.value" class="bg-white border border-slate-200 text-slate-800 text-xs font-bold rounded-xl px-3 py-2.5 shadow-xs outline-none cursor-pointer">
+            <select id="surveySelectDropdown" onchange="window.location.href='live-results.php?survey_id=' + this.value" class="bg-white border border-slate-200 text-slate-800 text-xs font-bold rounded-xl px-3 py-2.5 shadow-xs outline-none cursor-pointer">
                 <?php foreach ($allSurveys as $srv): ?>
                 <option value="<?php echo $srv['id']; ?>" <?php echo ($selectedSurveyId == $srv['id']) ? 'selected' : ''; ?>>
                     <?php echo htmlspecialchars($srv['survey_code'] . ' - ' . $srv['title']); ?>
@@ -202,6 +206,7 @@ include '../../includes/sidebar.php';
         </div>
     </div>
 
+    <div id="liveResultsContent" class="space-y-6">
     <?php if (empty($allSurveys)): ?>
     <!-- Zero Surveys State -->
     <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-12 text-center space-y-4">
@@ -428,7 +433,34 @@ include '../../includes/sidebar.php';
         </div>
     </div>
     <?php endif; ?>
+    </div>
 
 </main>
+
+<script>
+function refreshLiveResults() {
+    if (typeof window.softRefreshSection === 'function') {
+        window.softRefreshSection({
+            buttonId: 'refreshResultsBtn',
+            iconId: 'refreshResultsIcon',
+            targetIds: ['liveResultsContent'],
+            label: 'Live survey results',
+            onAfterSwap: function (doc) {
+                const curSel = document.getElementById('surveySelectDropdown');
+                const nextSel = doc.getElementById('surveySelectDropdown');
+                if (curSel && nextSel) {
+                    const prevVal = curSel.value;
+                    curSel.innerHTML = nextSel.innerHTML;
+                    if (prevVal) {
+                        curSel.value = prevVal;
+                    }
+                }
+            }
+        });
+        return;
+    }
+    window.location.reload();
+}
+</script>
 
 <?php include '../../includes/footer.php'; ?>

@@ -88,6 +88,10 @@ foreach ($dbPending as $row) {
         </div>
 
         <div class="flex items-center gap-2.5 flex-wrap">
+            <button type="button" id="refreshQueueBtn" onclick="refreshQueue()" class="px-3.5 py-2.5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer" title="Refresh pending approval queue without reloading page">
+                <i id="refreshQueueIcon" class="fa-solid fa-rotate text-[#0f53d1]"></i>
+                <span>Refresh Queue</span>
+            </button>
             <a href="certificate-requests.php" class="px-4 py-2.5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer">
                 <i class="fa-solid fa-list-check text-xs"></i>
                 <span>All Requests</span>
@@ -100,6 +104,7 @@ foreach ($dbPending as $row) {
     </div>
 
     <!-- Accountability Stat Summary Cards (4 Cards) -->
+    <div id="certPendingKpiSection">
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         
         <!-- Card 1: Awaiting Captain Approval -->
@@ -170,6 +175,8 @@ foreach ($dbPending as $row) {
             </div>
         </div>
 
+    </div>
+    <script type="application/json" id="certPendingDataJson"><?php echo json_encode(array_column($pendingApprovals, null, 'id')); ?></script>
     </div>
 
     <!-- Pending Approval Queue Table -->
@@ -626,8 +633,32 @@ foreach ($dbPending as $row) {
 </main>
 
 <script>
-const pendingApprovalsData = <?php echo json_encode(array_column($pendingApprovals, null, 'id')); ?>;
+let pendingApprovalsData = <?php echo json_encode(array_column($pendingApprovals, null, 'id')); ?>;
 let activePendingId = null;
+
+function refreshQueue() {
+    if (typeof window.softRefreshSection === 'function') {
+        window.softRefreshSection({
+            buttonId: 'refreshQueueBtn',
+            iconId: 'refreshQueueIcon',
+            targetIds: ['certPendingKpiSection', 'pendingTableBody'],
+            label: 'Pending certificate approvals',
+            onAfterSwap: function () {
+                const jsonEl = document.getElementById('certPendingDataJson');
+                if (jsonEl) {
+                    try {
+                        pendingApprovalsData = JSON.parse(jsonEl.textContent || '{}');
+                    } catch (e) {}
+                }
+                if (typeof filterPendingTable === 'function') {
+                    filterPendingTable();
+                }
+            }
+        });
+        return;
+    }
+    window.location.reload();
+}
 
 function filterPendingTable() {
     const searchVal = document.getElementById('pendingSearchInput').value.toLowerCase();

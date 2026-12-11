@@ -296,7 +296,7 @@ include '../../includes/sidebar.php';
     </div>
     <div class="flex flex-col sm:flex-row sm:items-center justify-end gap-4 mb-6">
         <div class="flex items-center gap-2 flex-wrap">
-            <button onclick="refreshQueue()" class="px-3.5 py-2 text-xs font-bold text-[#0f53d1] bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition cursor-pointer flex items-center gap-2 shadow-xs">
+            <button type="button" id="refreshQueueBtn" onclick="refreshQueue()" class="px-3.5 py-2 text-xs font-bold text-[#0f53d1] bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition cursor-pointer flex items-center gap-2 shadow-xs" title="Refresh verification queue data without reloading page">
                 <i id="refreshQueueIcon" class="fa-solid fa-rotate text-[11px]"></i>
                 <span>Refresh Queue</span>
             </button>
@@ -312,6 +312,7 @@ include '../../includes/sidebar.php';
     </div>
 
     <!-- KPI Summary Row -->
+    <div id="pendingKpiSection">
     <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-6">
         <!-- Card 1: Pending -->
         <a href="?tab=pending" class="bg-white rounded-2xl p-3.5 border <?php echo ($currentTab === 'pending') ? 'border-amber-400 ring-2 ring-amber-100' : 'border-slate-100'; ?> shadow-sm flex flex-col justify-between hover:shadow-md transition">
@@ -409,9 +410,11 @@ include '../../includes/sidebar.php';
             </div>
         </div>
     </div>
+    <script type="application/json" id="pendingAppsJson"><?php echo json_encode($applications); ?></script>
+    </div>
 
     <!-- Queue Status Navigation Tabs -->
-    <div class="flex items-center gap-2 overflow-x-auto custom-scrollbar pb-2 mb-4">
+    <div id="pendingQueueTabs" class="flex items-center gap-2 overflow-x-auto custom-scrollbar pb-2 mb-4">
         <a href="?tab=pending" class="px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 whitespace-nowrap transition <?php echo ($currentTab === 'pending') ? 'bg-[#0f53d1] text-white shadow-xs' : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'; ?>">
             <i class="fa-regular fa-clock"></i>
             <span>Pending Review</span>
@@ -1030,7 +1033,7 @@ include '../../includes/sidebar.php';
 <script>
 let activeApp = null;
 let currentModalMode = 'return'; // 'return' or 'reject'
-const applications = <?php echo json_encode($applications); ?>;
+let applications = <?php echo json_encode($applications); ?>;
 
 function showToast(type, html) {
     let toast = document.getElementById('toast');
@@ -1055,12 +1058,12 @@ document.addEventListener('DOMContentLoaded', function () {
     const districtFilter = document.getElementById('districtFilterPending');
     const idTypeFilter = document.getElementById('idTypeFilterPending');
     const searchInput = document.getElementById('searchInputPending');
-    const rows = document.querySelectorAll('tbody tr.pending-app-row');
 
     function applyFilters() {
         const selectedDistrict = districtFilter ? districtFilter.value.trim().toLowerCase() : '';
         const selectedIdType = idTypeFilter ? idTypeFilter.value.trim().toLowerCase() : '';
         const searchVal = searchInput ? searchInput.value.trim().toLowerCase() : '';
+        const rows = document.querySelectorAll('tbody tr.pending-app-row');
 
         rows.forEach(row => {
             const rowDataStr = row.getAttribute('data-app') || '';
@@ -1087,6 +1090,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (idTypeFilter) idTypeFilter.addEventListener('change', applyFilters);
     if (searchInput) searchInput.addEventListener('input', applyFilters);
 
+    window.applyPendingFilters = applyFilters;
     window.clearFilters = function () {
         if (districtFilter) districtFilter.value = '';
         if (idTypeFilter) idTypeFilter.value = '';
@@ -1401,11 +1405,27 @@ function closePendingDrawer() {
 }
 
 function refreshQueue() {
-    const icon = document.getElementById('refreshQueueIcon');
-    if (icon) icon.classList.add('fa-spin');
-    setTimeout(() => {
-        window.location.reload();
-    }, 350);
+    if (typeof window.softRefreshSection === 'function') {
+        window.softRefreshSection({
+            buttonId: 'refreshQueueBtn',
+            iconId: 'refreshQueueIcon',
+            targetIds: ['pendingKpiSection', 'pendingQueueTabs', 'pendingTableBody'],
+            label: 'Verification queue',
+            onAfterSwap: function () {
+                const jsonEl = document.getElementById('pendingAppsJson');
+                if (jsonEl) {
+                    try {
+                        applications = JSON.parse(jsonEl.textContent || '[]');
+                    } catch (e) {}
+                }
+                if (typeof window.applyPendingFilters === 'function') {
+                    window.applyPendingFilters();
+                }
+            }
+        });
+        return;
+    }
+    window.location.reload();
 }
 
 function exportPendingListCSV() {

@@ -442,6 +442,10 @@ include '../../includes/sidebar.php';
         </div>
 
         <div class="flex items-center gap-2.5 flex-wrap">
+            <button type="button" id="refreshQueueBtn" onclick="refreshQueue()" class="px-3.5 py-2.5 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 hover:bg-slate-50 font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer" title="Refresh ID applications without reloading page">
+                <i id="refreshQueueIcon" class="fa-solid fa-rotate text-indigo-600 text-xs"></i>
+                <span>Refresh Queue</span>
+            </button>
             <button onclick="openWalkinModal()" class="px-4 py-2.5 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 hover:bg-slate-50 font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer">
                 <i class="fa-solid fa-user-plus text-indigo-600 text-xs"></i>
                 <span>Manual Walk-in Entry</span>
@@ -464,7 +468,7 @@ include '../../includes/sidebar.php';
     <?php endif; ?>
 
     <!-- Accountability Stat Summary Cards (4 Cards) -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div id="idKpiGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <!-- Card 1: Total Applications -->
         <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-3">
             <div class="flex items-center justify-between">
@@ -531,7 +535,7 @@ include '../../includes/sidebar.php';
     </div>
 
     <!-- Category Pills Tabs (5 ID Types from Citizen App) -->
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-3">
+    <div id="idCategoryTabs" class="bg-white rounded-2xl border border-slate-200 shadow-xs p-3">
         <div class="flex items-center gap-2 overflow-x-auto pb-1 custom-scrollbar text-xs font-bold">
             <a href="?category=all&status=<?php echo urlencode($selectedStatus); ?>&type=<?php echo urlencode($selectedType); ?>&search=<?php echo urlencode($searchQuery); ?>" 
                class="px-3.5 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap <?php echo $selectedCategory === 'all' ? 'bg-[#0f53d1] text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'; ?>">
@@ -629,7 +633,7 @@ include '../../includes/sidebar.php';
         <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between flex-wrap gap-2">
             <div class="flex items-center gap-2">
                 <span class="text-xs font-black text-slate-800 uppercase tracking-wider">ID Applications Registry</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200/80"><?php echo count($applications); ?> Records</span>
+                <span id="idRecordsBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200/80"><?php echo count($applications); ?> Records</span>
             </div>
             <span class="text-[11px] text-slate-400 font-medium">Click any citizen row to open full application details & management actions</span>
         </div>
@@ -648,7 +652,7 @@ include '../../includes/sidebar.php';
                         <th class="py-3 px-4 text-right">Actions</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-100 text-slate-700">
+                <tbody id="idTableBody" class="divide-y divide-slate-100 text-slate-700">
                     <?php if (empty($applications)): ?>
                     <tr>
                         <td colspan="8" class="text-center py-12 text-slate-400 font-medium">
@@ -1785,6 +1789,19 @@ function exportIDLogCSV() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+}
+
+function refreshQueue() {
+    if (typeof window.softRefreshSection === 'function') {
+        window.softRefreshSection({
+            buttonId: 'refreshQueueBtn',
+            iconId: 'refreshQueueIcon',
+            targetIds: ['idKpiGrid', 'idCategoryTabs', 'idRecordsBadge', 'idTableBody'],
+            label: 'ID issuance applications'
+        });
+        return;
+    }
+    window.location.reload();
 }
 </script>
 

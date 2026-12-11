@@ -158,15 +158,20 @@ try {
         $avgProcessingTimeDisplay = round($avgMinutes / 1440, 1) . ' <span class="text-xs font-normal">days</span>';
     }
 
-    // Tab-based Application Query
+    // Tab-based Application Query (with citizen_users contact join when available)
+    $hasUsersTable = (bool)$pdo->query("SHOW TABLES LIKE 'citizen_users'")->fetchColumn();
+    $selectCols = $hasUsersTable ? "v.*, u.email AS user_email, u.mobile_number AS user_phone" : "v.*";
+    $joinUsers  = $hasUsersTable ? "LEFT JOIN citizen_users u ON v.citizen_user_id = u.citizen_user_id" : "";
+
     if ($currentTab === 'returned') {
-        $stmt = $pdo->query("SELECT * FROM citizen_verifications WHERE verification_status = 'Returned_For_Correction' AND COALESCE(is_archived, 0) = 0 ORDER BY updated_at DESC LIMIT 100");
+        $whereSql = "v.verification_status = 'Returned_For_Correction' AND COALESCE(v.is_archived, 0) = 0";
+        $orderSql = "v.updated_at DESC";
     } elseif ($currentTab === 'approved') {
-        $stmt = $pdo->query("SELECT * FROM citizen_verifications WHERE verification_status = 'Approved' AND COALESCE(is_archived, 0) = 0 ORDER BY reviewed_at DESC LIMIT 100");
+        $whereSql = "v.verification_status = 'Approved' AND COALESCE(v.is_archived, 0) = 0";
+        $orderSql = "v.reviewed_at DESC";
     } elseif ($currentTab === 'rejected') {
         // Exclude applications where the citizen has already been accepted/approved in another registration
-        $stmt = $pdo->query("SELECT v.* FROM citizen_verifications v 
-            WHERE v.verification_status = 'Rejected' 
+        $whereSql = "v.verification_status = 'Rejected' 
               AND COALESCE(v.is_archived, 0) = 0
               AND NOT EXISTS (
                   SELECT 1 FROM citizen_verifications v_app 
@@ -174,15 +179,19 @@ try {
                   AND COALESCE(v_app.is_archived, 0) = 0
                   AND ((v_app.citizen_user_id = v.citizen_user_id AND v.citizen_user_id > 0)
                        OR (LOWER(TRIM(CONCAT(v_app.first_name, ' ', v_app.last_name))) = LOWER(TRIM(CONCAT(v.first_name, ' ', v.last_name))) AND v_app.barangay = v.barangay))
-              )
-            ORDER BY v.reviewed_at DESC LIMIT 100");
+              )";
+        $orderSql = "v.reviewed_at DESC";
     } elseif ($currentTab === 'all') {
-        $stmt = $pdo->query("SELECT * FROM citizen_verifications WHERE verification_status != 'Superseded' AND COALESCE(is_archived, 0) = 0 ORDER BY submitted_at DESC LIMIT 100");
+        $whereSql = "v.verification_status != 'Superseded' AND COALESCE(v.is_archived, 0) = 0";
+        $orderSql = "v.submitted_at DESC";
     } else {
         // Default: Pending review queue
         $currentTab = 'pending';
-        $stmt = $pdo->query("SELECT * FROM citizen_verifications WHERE verification_status IN ('Pending', 'Under_Review') AND COALESCE(is_archived, 0) = 0 ORDER BY submitted_at DESC LIMIT 100");
+        $whereSql = "v.verification_status IN ('Pending', 'Under_Review') AND COALESCE(v.is_archived, 0) = 0";
+        $orderSql = "v.submitted_at DESC";
     }
+
+    $stmt = $pdo->query("SELECT {$selectCols} FROM citizen_verifications v {$joinUsers} WHERE {$whereSql} ORDER BY {$orderSql} LIMIT 100");
 
     $dbRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
@@ -210,9 +219,13 @@ try {
             'suffix' => $row['suffix'] ?? '',
             'sex' => $row['sex'] ?? 'Not Specified',
             'birth_date' => $row['birth_date'] ?? '',
+            'place_of_birth' => $row['place_of_birth'] ?? '',
             'civil_status' => $row['civil_status'] ?? '',
             'employment_status' => $row['employment_status'] ?? '',
             'occupation' => $row['occupation'] ?? '',
+            'educational_attainment' => $row['educational_attainment'] ?? '',
+            'email' => $row['user_email'] ?? ($row['email'] ?? ''),
+            'mobile_number' => $row['user_phone'] ?? ($row['mobile_number'] ?? ''),
             'street_address' => $row['street_address'] ?? '',
             'years_resident' => $row['years_resident'] ?? 1,
             'valid_id_type' => $row['valid_id_type'] ?? 'Valid ID',
@@ -681,6 +694,10 @@ include '../../includes/sidebar.php';
                             <span id="drawerBirthdate" class="font-bold text-slate-800 text-xs">May 15, 1998</span>
                         </div>
                         <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200/60">
+                            <span class="text-slate-400 block text-[10px] font-bold uppercase">Place of Birth</span>
+                            <span id="drawerPlaceOfBirth" class="font-bold text-slate-800 text-xs">Caloocan City</span>
+                        </div>
+                        <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200/60">
                             <span class="text-slate-400 block text-[10px] font-bold uppercase">Sex / Gender</span>
                             <span id="drawerSex" class="font-bold text-slate-800 text-xs">Male</span>
                         </div>
@@ -689,12 +706,32 @@ include '../../includes/sidebar.php';
                             <span id="drawerCivilStatus" class="font-bold text-slate-800 text-xs">Single</span>
                         </div>
                         <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200/60">
+                            <span class="text-slate-400 block text-[10px] font-bold uppercase">Employment Status</span>
+                            <span id="drawerEmploymentStatus" class="font-bold text-slate-800 text-xs">N/A</span>
+                        </div>
+                        <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200/60">
+                            <span class="text-slate-400 block text-[10px] font-bold uppercase">Occupation</span>
+                            <span id="drawerOccupation" class="font-bold text-slate-800 text-xs">N/A</span>
+                        </div>
+                        <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200/60">
+                            <span class="text-slate-400 block text-[10px] font-bold uppercase">Educational Attainment</span>
+                            <span id="drawerEducation" class="font-bold text-slate-800 text-xs">N/A</span>
+                        </div>
+                        <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200/60">
                             <span class="text-slate-400 block text-[10px] font-bold uppercase">Residency Duration</span>
                             <span id="drawerYearsResident" class="font-bold text-slate-800 text-xs">12 year(s)</span>
                         </div>
+                        <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200/60">
+                            <span class="text-slate-400 block text-[10px] font-bold uppercase">Email Address</span>
+                            <span id="drawerEmail" class="font-bold text-slate-800 text-xs break-all">N/A</span>
+                        </div>
+                        <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200/60">
+                            <span class="text-slate-400 block text-[10px] font-bold uppercase">Mobile Number</span>
+                            <span id="drawerPhone" class="font-bold text-slate-800 text-xs">N/A</span>
+                        </div>
                     </div>
                     <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200/60 text-xs">
-                        <span class="text-slate-400 block text-[10px] font-bold uppercase">Address</span>
+                        <span class="text-slate-400 block text-[10px] font-bold uppercase">Complete Address</span>
                         <span id="drawerAddress" class="font-bold text-slate-800 block">Block 12 Lot 5, Sampaguita St.</span>
                     </div>
                     <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200/60 text-xs">
@@ -1158,11 +1195,18 @@ function openPendingDrawer(app) {
         }
 
         setSafeText('drawerBirthdate', app.birth_date);
+        setSafeText('drawerPlaceOfBirth', app.place_of_birth);
         setSafeText('drawerSex', app.sex);
         setSafeText('drawerCivilStatus', app.civil_status);
+        setSafeText('drawerEmploymentStatus', app.employment_status);
+        setSafeText('drawerOccupation', app.occupation);
+        setSafeText('drawerEducation', app.educational_attainment);
         setSafeText('drawerYearsResident', (app.years_resident || 1) + ' year(s)');
+        setSafeText('drawerEmail', app.email);
+        setSafeText('drawerPhone', app.mobile_number);
         setSafeText('drawerBarangayDistrict', (app.barangay ? app.barangay + ', ' : '') + (app.district || ''));
-        setSafeText('drawerAddress', app.street_address || 'No street address provided');
+        const fullAddressParts = [app.street_address, app.barangay, app.district, 'Caloocan City'].filter(Boolean);
+        setSafeText('drawerAddress', fullAddressParts.length ? fullAddressParts.join(', ') : 'No street address provided');
         setSafeText('drawerValidIdType', app.valid_id_type || 'Valid ID');
         setSafeText('drawerValidIdNumber', app.valid_id_number);
         setSafeText('drawerSubmittedTimestamp', app.date ? (app.date + ' at ' + app.time) : 'Mobile Submission');

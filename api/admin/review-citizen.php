@@ -170,10 +170,11 @@ try {
             ':uid'   => $citizenUserId
         ]);
 
-        // 3. Automatically mark any prior Rejected, Returned, or Pending records for this citizen as Superseded and Archived
+        // 3. Automatically mark any prior submissions (including previously archived Approved rows) as Superseded
         try {
             $superStmt = $pdo->prepare("UPDATE citizen_verifications SET 
                 verification_status = 'Superseded',
+                citizen_status = 'Superseded',
                 is_archived = 1,
                 admin_action_notes = CONCAT(COALESCE(admin_action_notes, ''), '\n[Superseded by Approved Application VER-', LPAD(:app_id_note, 4, '0'), ' on ', NOW(), ']')
                 WHERE verification_id != :app_id_filter 
@@ -181,7 +182,7 @@ try {
                       (citizen_user_id = :uid AND citizen_user_id > 0)
                       OR (LOWER(TRIM(CONCAT(first_name, ' ', last_name))) = LOWER(TRIM(:full_name)) AND barangay = :brgy)
                   )
-                  AND verification_status IN ('Rejected', 'Returned_For_Correction', 'Pending', 'Under_Review')");
+                  AND verification_status IN ('Rejected', 'Returned_For_Correction', 'Pending', 'Under_Review', 'Approved')");
             $superStmt->execute([
                 ':app_id_note'   => $verificationId,
                 ':app_id_filter' => $verificationId,

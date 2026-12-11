@@ -77,7 +77,19 @@ try {
         SUM(CASE WHEN verification_status = 'Approved' AND COALESCE(is_archived, 0) = 0 AND civil_status IN ('Widowed', 'Separated', 'Divorced / Annulled', 'Common-Law / Live-In') THEN 1 ELSE 0 END) as solo_parent_count,
         SUM(CASE WHEN verification_status IN ('Pending', 'Under_Review') AND COALESCE(is_archived, 0) = 0 THEN 1 ELSE 0 END) as pending_count,
         SUM(CASE WHEN verification_status = 'Approved' AND COALESCE(is_archived, 0) = 0 AND DATE(COALESCE(reviewed_at, submitted_at)) >= DATE_SUB(CURDATE(), INTERVAL 30 DAY) THEN 1 ELSE 0 END) as new_regs_count,
-        SUM(CASE WHEN COALESCE(is_archived, 0) = 1 OR citizen_status = 'Archived' THEN 1 ELSE 0 END) as archived_count
+        SUM(CASE WHEN (COALESCE(is_archived, 0) = 1 OR citizen_status = 'Archived')
+            AND verification_status != 'Superseded'
+            AND NOT EXISTS (
+                SELECT 1 FROM citizen_verifications v_act
+                WHERE v_act.verification_id != citizen_verifications.verification_id
+                  AND v_act.verification_status = 'Approved'
+                  AND COALESCE(v_act.is_archived, 0) = 0
+                  AND COALESCE(v_act.citizen_status, '') != 'Archived'
+                  AND (
+                      (v_act.citizen_user_id = citizen_verifications.citizen_user_id AND citizen_verifications.citizen_user_id > 0)
+                      OR (LOWER(TRIM(CONCAT(v_act.first_name, ' ', v_act.last_name))) = LOWER(TRIM(CONCAT(citizen_verifications.first_name, ' ', citizen_verifications.last_name))) AND v_act.barangay = citizen_verifications.barangay)
+                  )
+            ) THEN 1 ELSE 0 END) as archived_count
         FROM citizen_verifications");
     $stats = $metricStmt->fetch(PDO::FETCH_ASSOC);
 

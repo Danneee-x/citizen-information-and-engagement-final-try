@@ -77,9 +77,21 @@ try {
     }
 
     $stmt = $pdo->query("
-        SELECT * FROM citizen_verifications
-        WHERE COALESCE(is_archived, 0) = 1 OR citizen_status = 'Archived'
-        ORDER BY COALESCE(updated_at, reviewed_at, submitted_at) DESC
+        SELECT v.* FROM citizen_verifications v
+        WHERE (COALESCE(v.is_archived, 0) = 1 OR v.citizen_status = 'Archived')
+          AND v.verification_status != 'Superseded'
+          AND NOT EXISTS (
+              SELECT 1 FROM citizen_verifications v_act
+              WHERE v_act.verification_id != v.verification_id
+                AND v_act.verification_status = 'Approved'
+                AND COALESCE(v_act.is_archived, 0) = 0
+                AND COALESCE(v_act.citizen_status, '') != 'Archived'
+                AND (
+                    (v_act.citizen_user_id = v.citizen_user_id AND v.citizen_user_id > 0)
+                    OR (LOWER(TRIM(CONCAT(v_act.first_name, ' ', v_act.last_name))) = LOWER(TRIM(CONCAT(v.first_name, ' ', v.last_name))) AND v_act.barangay = v.barangay)
+                )
+          )
+        ORDER BY COALESCE(v.updated_at, v.reviewed_at, v.submitted_at) DESC
         LIMIT 250
     ");
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);

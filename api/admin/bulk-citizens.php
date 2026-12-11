@@ -188,10 +188,6 @@ try {
                         WHEN birth_date IS NOT NULL AND birth_date > '1900-01-01' AND TIMESTAMPDIFF(YEAR, birth_date, CURDATE()) >= 60 THEN 'Senior Citizen'
                         ELSE 'Active'
                     END,
-                    verification_status = CASE 
-                        WHEN verification_status = 'Superseded' THEN 'Pending'
-                        ELSE verification_status
-                    END,
                     admin_action_notes = CONCAT(COALESCE(admin_action_notes, ''), '\n[', NOW(), '] Unarchived and restored by administrator.')
                 WHERE (citizen_id_number = :cid OR verification_id = :vid)
                   AND (COALESCE(is_archived, 0) = 1 OR citizen_status = 'Archived')

@@ -326,11 +326,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $photo1x1SavedPath  = saveBase64Image($rawPhoto1x1, 'photo_1x1');
         $signatureSavedPath = saveBase64Image($rawSignature, 'signature');
 
-        // Check for existing active application for this citizen_user_id
+        // Check for ANY active (non-archived) Pending, Under_Review, Approved, or Returned application for this citizen_user_id
+        $colsStmt = $pdo->query("SHOW COLUMNS FROM citizen_verifications");
+        $existingCols = $colsStmt ? $colsStmt->fetchAll(PDO::FETCH_COLUMN) : [];
+        $activeFilter = '';
+        if (in_array('is_archived', $existingCols, true)) {
+            $activeFilter .= " AND COALESCE(is_archived, 0) = 0";
+        }
+        if (in_array('citizen_status', $existingCols, true)) {
+            $activeFilter .= " AND COALESCE(citizen_status, '') != 'Archived'";
+        }
+
         $dupCheckStmt = $pdo->prepare("SELECT verification_id, verification_status, id_front_photo_url, selfie_photo_url, photo_1x1_url, signature_photo_url 
             FROM citizen_verifications 
-            WHERE citizen_user_id = ? 
-            ORDER BY verification_id DESC LIMIT 1");
+            WHERE citizen_user_id = ? {$activeFilter}
+              AND verification_status IN ('Pending', 'Under_Review', 'Approved', 'Returned_For_Correction')
+            ORDER BY FIELD(verification_status, 'Approved', 'Pending', 'Under_Review', 'Returned_For_Correction'), verification_id DESC LIMIT 1");
         $dupCheckStmt->execute([$citizenUserId]);
         $existingRecord = $dupCheckStmt->fetch(PDO::FETCH_ASSOC);
 
